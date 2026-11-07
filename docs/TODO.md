@@ -5,9 +5,15 @@ person (accounts, money, decisions).
 
 ## Open now
 
-Nothing blocking. B5 (CI and cost check) and B6 (expired-token handling, deployed
-2026-11-07) are done. Work continues with `docs/roadmap/v2.md` at R7 (Artifacts binding
-spike). Each v2 milestone lists what it needs; ask before deploys and new resources.
+Nothing blocking. B5 (CI and cost check), B6 (expired-token handling, deployed
+2026-11-07) and R7 (Artifacts binding spike) are done. Work continues with
+`docs/roadmap/v2.md` at B7 (admin routes), which needs a Cloudflare API token with
+Artifacts Edit as a Worker secret (R7). Each v2 milestone lists what it needs; ask before
+deploys and new resources.
+
+- **[Operator] Create a Cloudflare API token for B7** with Artifacts Edit on this account
+  only (and nothing else), when B7 starts. It becomes a Worker secret. FINDINGS R7 has
+  the tradeoff against the binding.
 
 - **[Operator] Check the first CI run** in the GitHub Actions tab (`main` was pushed
   2026-11-07; the repo is private, so the agent could not see the result). The workflow
@@ -19,6 +25,8 @@ spike). Each v2 milestone lists what it needs; ask before deploys and new resour
   billed month, which starts 2026-11-12). Compare the billed operation count with
   `bash scripts/b5-usage.sh <month start>`. If they differ, revisit SPEC D8 (FINDINGS
   B5 measured metric events, not billing).
+- **[Agent] Check each Void release for Artifacts binding support** in the pinned-secrets
+  uploader (docs/ISSUES.md). If it lands, revisit SPEC D9 and move B7 to the binding.
 - **[Agent] Bump the pinned action SHAs** in `.github/workflows/ci.yml` together with
   their tag comments when new releases come out (`git ls-remote --tags`).
 

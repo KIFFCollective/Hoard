@@ -169,3 +169,12 @@ One short entry per non-obvious choice. Newest at the bottom.
   tradeoff: a token whose label was edited into the past is refused with 401 even if
   Artifacts would accept it; only the token's holder can do that, so it only hurts
   themselves. Deployed with the maintainer's go; 31 of 31 integration checks passed.
+- 2026-11-07: Repo management (B7, B8) uses the Artifacts REST API with a Cloudflare API
+  token secret, not the Workers binding (SPEC D9, R7). The binding works locally through
+  the `cloudflare.artifacts` pass-through in `void.config.ts`, but Void 1.6.2 cannot
+  deploy it: a Worker with secrets is uploaded by Void's own "pinned secrets" uploader,
+  which rejects `artifacts` bindings. Flagged tradeoff: an API token is a long-lived
+  secret that can manage every namespace in the account, where a binding is tied to one
+  namespace and carries no secret; the REST API fits hoard's per-URL namespaces better.
+  Revisit when Void supports the binding (docs/ISSUES.md). Not done: patching Void, or
+  bypassing it with a direct wrangler deploy.

@@ -20,6 +20,7 @@ Everything created for the experiment, so it can be deleted. Prefix `lfsx-test-`
 | R2 API token     | S3 key pair with access to `lfsx-test` only (403 on other buckets), in `.env` and as Worker secrets                                                                                                                                    | 2026-11-06 | Revoke in the dashboard (R2, Manage API tokens), then remove the Worker secrets.                               |
 | B5 probe token   | Read token for `test/lfsx-test-seed`, 10 minutes, minted by `scripts/b5-probe.sh`, never printed or stored. The B2 run's repo `lfsx-test-b2-1794058898` was deleted by its script.                                                     | 2026-11-07 | Expires on its own.                                                                                            |
 | B6 test tokens   | Per B2 run: write (1 hour), read (15 minutes) and read (60 seconds) for its `lfsx-test-b2-*` repo, never printed. Repos `lfsx-test-b2-1794059991` (local run) and `lfsx-test-b2-1794061138` (deployed run) were deleted by the script. | 2026-11-07 | Expire on their own.                                                                                           |
+| R7 spike repos   | `lfsx-test-r7-parent`, `-bfork`, `-rfork`, `-p2`, `-f2` in namespace `test`, plus their tokens (24 hour write tokens from create and fork, short read tokens). All repos deleted by the spike; two read tokens revoked.                | 2026-11-07 | Repos already deleted. Remaining tokens died with their repos.                                                 |
 | R5 test tokens   | Four Artifacts tokens for `test/test` minted by `scripts/r5-tokens.sh`: read 60 s, read 600 s, write 600 s, read 2 days (expires 2026-11-09). Values never printed or stored.                                                          | 2026-11-07 | They expire on their own. To revoke earlier: dashboard (Artifacts, repo, tokens).                              |
 
 ## Wrong assumptions
@@ -1132,3 +1133,133 @@ What it means:
   goal. With the old 403, nothing was erased.
 - Tokens without the label (stripped when pasted) keep the old behavior: 403 from
   Artifacts after expiry. Covered by unit tests, documented in the README.
+
+## R7: Artifacts binding through Void, forks, repo metadata
+
+Date: 2026-11-07. Void 1.6.2 (newest release, published 2026-11-05), wrangler 4.158.0,
+`@cloudflare/workers-types` 5.20261107.1. A dev-only spike route
+(`routes/spike/artifacts.dev.ts`) called the binding one operation at a time; it and the
+binding config were removed afterwards. Repos: `lfsx-test-r7-*` in namespace `test`, all
+deleted at the end.
+
+### Sources
+
+- Cloudflare: Workers binding (developers.cloudflare.com/artifacts/api/workers-binding/,
+  updated 2026-10-01), REST API (.../artifacts/api/rest-api/, updated 2026-10-22),
+  Authentication (.../artifacts/guides/authentication/, updated 2026-10-12). Wrangler
+  config: `"artifacts": [{ "binding": "ARTIFACTS", "namespace": "<ns>" }]`, with an
+  optional `remote: true` for local dev against the real service.
+- The binding page does not list the fields of `info()`, `listTokens()` entries or the
+  token result. `@cloudflare/workers-types` does: `ArtifactsRepoInfo` has `source:
+  string | null`; `ArtifactsCreateTokenResult` is `{ id, plaintext, scope, expiresAt }`;
+  `fork(name, { description?, readOnly?, defaultBranchOnly? })` takes no namespace.
+  Errors carry a `code` such as `NOT_FOUND`, `ALREADY_EXISTS`, `FORK_IN_PROGRESS` or
+  `INVALID_REPO_NAME`.
+- Void: `cloudflare` in `void.config.ts` "passes these fields through to the generated
+  Cloudflare build configuration" (config reference). Void does not mention Artifacts.
+  `.dev.ts` routes are built in development only (server routing guide).
+
+### Locally: the binding works through Void
+
+`cloudflare.artifacts: [{ binding: "ARTIFACTS", namespace: "test", remote: true }]`
+typechecked, and `vp dev` printed `Establishing remote connection...`. `c.env.ARTIFACTS`
+then reached the real service. Results (redacted; `ms` is the time of the call through
+the local remote-binding proxy):
+
+```
+get(missing).info()    error code NOT_FOUND "Repository not found: lfsx-test-r7-does-not-exist."
+list()                 repos: lfsx-test-seed, test; each also has "status":"ready" and
+                       "jurisdiction":"unrestricted", which the types do not declare
+create(parent)         1573 ms  { id, name, description:null, defaultBranch:"main", remote,
+                       token:"<token>?expires=<now + 86398 s>" }   (a 24 hour write token)
+info(parent)           610 ms   source:null, lastPushAt:null (also null after a push)
+fork(parent -> bfork)  2390 ms  { id, name, ..., remote, token }; ready at the first info()
+info(bfork)            413 ms   source:"artifacts:test/lfsx-test-r7-parent"
+REST POST .../repos/lfsx-test-r7-parent/fork {"name":"lfsx-test-r7-rfork"}
+                       { ..., token, "objects":3 }
+info(rfork), REST GET  source:"artifacts:test/lfsx-test-r7-parent"
+fork(parent -> "lfsx-test-r7-x/other")   error code INVALID_REPO_NAME
+createToken("read", 600)  871 ms  { id, plaintext, scope:"read", expiresAt:"...T14:42:42.894Z" }
+                       the plaintext's ?expires= label is the same second (14:42:42Z)
+listTokens()           330 ms  { tokens:[{ id, scope, state:"active", createdAt, expiresAt }, ...], total }
+revokeToken(id)        913 ms  true
+revokeToken(plaintext) 704 ms  true
+delete(name)           1.1 to 1.5 s  true; info() afterwards: NOT_FOUND
+```
+
+Revocation through hoard (local `vp dev`, token minted by the binding):
+
+```
+before revoke:        git info/refs 200, LFS batch 200
+right after revoke:   git info/refs 403, LFS batch 403
+10 s after revoke:    git info/refs 403, LFS batch 403
+listTokens after:     the revoked token is no longer listed (only active ones)
+revoke by plaintext:  200 before, 403 after
+```
+
+Parent deleted before its fork (`lfsx-test-r7-p2`, fork `lfsx-test-r7-f2`): Artifacts
+allowed the delete. The fork stayed usable (`info/refs` 200 with a fresh read token), and
+its `source` still named the deleted parent (`artifacts:test/lfsx-test-r7-p2`).
+
+Usage events for the run (`scripts/b5-usage.sh`): `create`, `fork`, `token_create`,
+`token_revoke`, `push` and `delete`. Every control-plane write is an Artifacts operation;
+`info()`, `list()` and `listTokens()` produced no events.
+
+### Deployed: Void 1.6.2 cannot deploy the binding for hoard
+
+`vp build` put the binding in the build output
+(`"ARTIFACTS":{"type":"artifacts","namespace":"test","dev":{"remote":true}}`) and left the
+`.dev.ts` route out. `npm run deploy` then stopped before the upload:
+
+```
+■ deploy: Cloudflare Worker Version upload failed (exit 1); production traffic is unchanged.
+  Cloudflare binding ARTIFACTS cannot be uploaded with pinned secrets.
+```
+
+From Void's deploy code (`node_modules/void/dist/deploy-La_Ly8g_.mjs`): when the live
+Worker already has secrets (`output.activeSecrets`), Void uploads the version itself
+(`uploadPinnedCloudflareVersion`) instead of running wrangler, so the existing secrets
+stay pinned. Its `bindingsFromOutput` handles a fixed list of binding types (D1, KV, R2,
+services, workflows, send-email, analytics engine, vectorize, dispatch namespaces,
+assets, version metadata and a few more) and throws for anything else, including
+`artifacts`. hoard always has secrets (`ACCOUNT_ID`, `R2_*`), so every deploy takes this
+path. Without secrets Void runs wrangler, which knows the binding, but hoard cannot drop
+its secrets. Production was checked afterwards and is still the B6 Worker (health 200,
+the temporary check route 404, an expired label still gets 401). `void.lock.json` had
+recorded the binding during the attempt and was restored from git.
+
+### What it means
+
+- The roadmap's stop condition applies: the binding works locally through Void, but
+  Void 1.6.2 cannot deploy it for hoard. B7 and B8 fall back to the Artifacts REST API
+  with a Cloudflare API token stored as a Worker secret (SPEC D9).
+- Tradeoff of the fallback (flagged): a binding is tied to one namespace and carries no
+  secret. An API token with Artifacts Edit is a long-lived secret that can manage every
+  namespace in the account, so a leak is worse. In its favour, the REST API takes the
+  namespace in the URL, which suits hoard's `/git/<namespace>/...` routes better than one
+  binding per namespace fixed in `void.config.ts`. Revisit when Void supports the binding
+  (docs/ISSUES.md).
+- The REST API was exercised for `fork` and `GET repo` only (with wrangler's login
+  token). `create`, tokens and `delete` were exercised through the binding. B7 must test
+  the REST forms of those itself; the docs describe them (`POST .../repos`,
+  `POST .../namespaces/:ns/tokens`, `DELETE .../namespaces/:ns/tokens/:id`,
+  `DELETE .../repos/:name` returning 202).
+- Forks (D7): `source` identifies the parent as `artifacts:<namespace>/<repo>` for forks
+  made through the binding and through REST. Forks made in the dashboard were not tested;
+  the dashboard probably uses the same API, but that is unverified. A fork always lands
+  in the same namespace as its parent.
+- Parent lookup (B8) has a hazard: deleting the parent leaves forks working, with a
+  `source` that names a repo that no longer exists. If a new repo is later created with
+  that name, a fork would look up LFS objects under the new repo's prefix. Objects are
+  addressed by SHA-256, so content cannot be swapped, but the fork's missing objects
+  would silently depend on an unrelated repo. Copying objects at fork time (B8's first
+  option) avoids this.
+- Revocation works end to end through hoard and takes effect immediately. A revoked
+  token gets 403, not 401, so git does not ask for a new credential (unlike the expired
+  case in B6). A user whose token is revoked must remove it by hand.
+- `listTokens()` lists active tokens only. Showing revoked or expired tokens needs the
+  REST `state=all` query.
+- Control-plane calls took 0.3 to 2.8 s each from local dev (deployed latency not
+  measured). The documented limit is 2,000 control-plane requests per 10 seconds per
+  namespace (SPEC 5.2), far above an operator's needs. Each create, fork, token mint,
+  revoke and delete is one billed operation (B5).
