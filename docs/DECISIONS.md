@@ -38,3 +38,18 @@ One short entry per non-obvious choice. Newest at the bottom.
 - 2026-11-06: The local `.env` holds the client-side Artifacts token, and Void copies
   `.env` into the local Worker's dev vars. That is acceptable locally; `void deploy`
   never uploads `.env` (Void env-vars guide). `env.ts` declares no server values yet.
+- 2026-11-06: Upgraded to the latest stable releases, still pinned exactly: Void 1.4.0
+  to 1.6.2, Vite+ and vite-plus-core 1.4.0 to 1.5.0, hono 4.13.13 to 4.13.17 (Void
+  1.6.2 needs `^4.13.16`). TypeScript 7.0.2 was already latest. Versions were taken
+  from npm dist-tags, because `npm outdated` showed stale "latest" values. This fixed 10
+  of the 15 audit findings (undici, minimatch and others inside Void's Cloudflare
+  dependencies). The local TECH_STACK.md is behind; see TODO.
+- 2026-11-06: The remaining 5 moderate findings were one advisory (GHSA-67mh-4wv8-2f99,
+  esbuild dev server) reached through Void, then drizzle-kit, then the deprecated
+  `@esbuild-kit/core-utils`, which pins esbuild 0.18. An `overrides` entry moves that
+  one package to esbuild 0.28.2. The loader only runs for `void db generate`, which hoard
+  does not use, so the risk of the override is low. `npm audit` now reports 0.
+- 2026-11-06: Void 1.6 writes build output to `.cloudflare/output/v0` instead of
+  `dist/`, and no longer copies `.env` into it. `.cloudflare/` is gitignored, as the Void
+  setup guide says. Checked after the upgrade: `vp check`, `vp test` (3 tests),
+  `vp build`, and `GET /api/health` on `vp dev`.

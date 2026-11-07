@@ -18,9 +18,13 @@ person (accounts, money, decisions).
 - **[Agent] Recheck `Temporal` on the deployed Worker** at the first deploy (R3).
   `GET /api/health` reports it missing in local dev. hoard only needs plain seconds for
   `expires_in`, so this blocks nothing.
-- **[Operator] npm audit reports 15 vulnerabilities** (9 moderate, 6 high) in the pinned
-  toolchain as of 2026-11-06. Not fixed, because `npm audit fix` would move pinned
-  versions. Review at the next deliberate upgrade.
+- **[Operator] Update the master TECH_STACK.md** with the new pins (Void 1.6.2, Vite+
+  1.5.0, hono 4.13.17), the `.cloudflare/` build output, and the esbuild override (see
+  DECISIONS 2026-11-06), then pull it into this project. The local copy still says
+  Void 1.4.0.
+- **[Agent] Drop the `@esbuild-kit/core-utils` esbuild override** once drizzle-kit
+  stops depending on `@esbuild-kit/esm-loader`. Check at each Void upgrade with
+  `npm ls esbuild`.
 
 - **[Operator] Create a throwaway R2 bucket and R2 API token** for R4 (ask the agent to
   name it `lfsx-test-...`).
