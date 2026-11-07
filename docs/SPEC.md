@@ -6,8 +6,9 @@ ordinary git commands and never see the split.
 
 Status: v1 released as `v0.1.0` (2026-11-07). Phase 1 research passed the go/no-go gate
 G1 (`docs/FINDINGS.md`, G1), scoped to small teams with operator-managed repos and the
-conditions listed there. Next: `docs/roadmap/v2.md` (CI and cost check, expired-token
-handling, admin routes for repo management, fork support, garbage collection).
+conditions listed there. v2 is under way in `docs/roadmap/v2.md`: CI and the cost check
+are done (B5); next are expired-token handling, admin routes for repo management, fork
+support and garbage collection.
 
 ## 1. Goal
 
@@ -247,7 +248,7 @@ These add to `AGENTS.md` and TECH_STACK section 2.
 | D5  | Garbage collection of unreferenced LFS objects: never delete, delete with the repo, or mark and sweep with a grace period               | R8 (v2)    |
 | D6  | Admin authentication for `/admin/` routes. Proposed: one `ADMIN_TOKEN` secret, constant-time compare                                    | B7 (v2)    |
 | D7  | Fork support: copy objects on hoard-made forks, and/or look up the parent on a miss (needs `info().source`)                             | R7, B8     |
-| D8  | Cache successful access checks briefly? Only if checks are billed and matter; delays revocation                                         | B5 (v2)    |
+| D8  | Cache successful access checks briefly? Decided: no, `info/refs` checks produce no Artifacts events (FINDINGS B5)                       | B5 (v2)    |
 | D9  | Artifacts binding through Void, or the REST API with a Cloudflare API token, for repo management                                        | R7 (v2)    |
 
 ## 9. Acceptance criteria for the experiment

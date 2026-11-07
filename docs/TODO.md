@@ -5,10 +5,22 @@ person (accounts, money, decisions).
 
 ## Open now
 
-Nothing blocking. Work continues with `docs/roadmap/v2.md`, starting with B5 (CI and
-cost check). Each v2 milestone lists what it needs; ask before deploys and new resources.
+Nothing blocking. B5 (CI and cost check) is done. Work continues with
+`docs/roadmap/v2.md` at B6 (expired-token handling). Each v2 milestone lists what it
+needs; ask before deploys and new resources.
+
+- **[Operator] Push `main` to GitHub** so the new CI workflow (`.github/workflows/ci.yml`)
+  runs for the first time, and check that it passes in the Actions tab. It was checked
+  locally in a `node:24-bookworm` container, never on GitHub itself.
 
 ## Maintenance
+
+- **[Agent] Recheck Artifacts operations against the first invoice** (after the first
+  billed month, which starts 2026-11-12). Compare the billed operation count with
+  `bash scripts/b5-usage.sh <month start>`. If they differ, revisit SPEC D8 (FINDINGS
+  B5 measured metric events, not billing).
+- **[Agent] Bump the pinned action SHAs** in `.github/workflows/ci.yml` together with
+  their tag comments when new releases come out (`git ls-remote --tags`).
 
 - **[Agent] Drop the `@esbuild-kit/core-utils` esbuild override** once drizzle-kit
   stops depending on `@esbuild-kit/esm-loader`. Check at each Void upgrade with

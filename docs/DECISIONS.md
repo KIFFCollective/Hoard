@@ -150,3 +150,11 @@ One short entry per non-obvious choice. Newest at the bottom.
   `npm ci`, `vp check` and 29 of 29 tests. The same clone fails `npm ci` on this
   Windows machine with Node 25, because `better-sqlite3` (pulled in by Void) has no
   prebuilt binary there and node-gyp cannot build it.
+- 2026-11-07: No cache of successful access checks (SPEC D8, B5). Measured with
+  `scripts/b5-probe.sh` and a B2 run: `info/refs` requests, the only Artifacts call an
+  LFS batch makes, produce no Artifacts usage events. A cache would save no money and
+  would delay revocation and expiry by its window. Caveat: this measured metric events
+  before billing started; recheck against the first billed month (TODO).
+- 2026-11-07: Artifacts usage is read with `scripts/b5-usage.sh`, a read-only GraphQL
+  query of `artifactsEventsAdaptiveGroups` that uses wrangler's login token
+  (`wrangler auth token`, never printed). No extra Cloudflare API token is created.

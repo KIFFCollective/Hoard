@@ -222,7 +222,10 @@ Prices as read on 2026-11-07. Check the current pricing pages before relying on 
   (egress) are free.
 
 As a rough example, a team with 50 GB of LFS files that downloads 200 GB a month and
-makes 20,000 Git operations pays about $7 per month. The full comparison with GitHub
+makes 20,000 Git operations pays about $7 per month. Only real Git actions (clone or
+fetch, push), repo creation and deletion, and token minting appear as Artifacts
+operations in the usage metrics. hoard's access checks on LFS requests do not
+(measured 2026-11-07, `docs/FINDINGS.md` section B5). The full comparison with GitHub
 LFS and a standalone LFS server is in `docs/FINDINGS.md`, section G1.
 
 ## Security notes
@@ -243,6 +246,9 @@ npm test        # unit tests (no network)
 npm run dev     # local Worker on vp dev
 ```
 
+GitHub Actions runs `npm ci`, `npm run check` and `npm test` on every push and pull
+request (`.github/workflows/ci.yml`, Node 24, no secrets).
+
 Manual end-to-end scripts in `scripts/` use real `git` and `git-lfs` and are never run
 in CI. The main one is the integration test, which creates and deletes its own repo:
 
@@ -250,7 +256,7 @@ in CI. The main one is the integration test, which creates and deletes its own r
 PROXY=https://hoard.<your-subdomain>.workers.dev bash scripts/b2-integration.sh
 ```
 
-Project documents are in `docs/`: `SPEC.md` (design), `roadmap/v1.md` (milestones),
+Project documents are in `docs/`: `SPEC.md` (design), `roadmap/` (milestones),
 `FINDINGS.md` (research and test evidence), `DECISIONS.md`, `TODO.md`, `ISSUES.md` and
 `REFERENCES.md`. Coding agents start with `AGENTS.md`.
 

@@ -1,23 +1,25 @@
 # Findings
 
 Running log of research results with raw evidence. One section per milestone from
-`docs/roadmap/v1.md`, newest at the bottom. Quote commands, HTTP status codes and
-response bodies. Redact `Authorization` headers, tokens and `?expires=` suffixes.
+`docs/roadmap/v1.md` and `docs/roadmap/v2.md`, newest at the bottom. Quote commands,
+HTTP status codes and response bodies. Redact `Authorization` headers, tokens and
+`?expires=` suffixes.
 
 ## Throwaway resources
 
 Everything created for the experiment, so it can be deleted. Prefix `lfsx-test-`.
 
-| Resource         | Kind                                                                                                                                                                          | Created    | Removal command                                                                                                |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------- |
-| `hoard`          | Worker on `hoard.<subdomain>.workers.dev`, with secrets `ACCOUNT_ID`, `R2_LFS_BUCKET`, `R2_ACCESS_KEY`, `R2_SECRET_ACCESS_KEY`; R3 and R4 spike code                          | 2026-11-06 | `npx void project delete` (check the docs first). Not prefixed `lfsx-test-`, because it is the project Worker. |
-| `test/test`      | Artifacts repo (namespace `test`, repo `test`), holds R2 to R5 test data, about 100 MiB                                                                                       | 2026-11-06 | TODO: record command. Name predates the `lfsx-test-` prefix rule.                                              |
-| `lfsx-test`      | R2 bucket (created by the maintainer), holds R4 and R6 objects under `test/<repo>/<oid>`, about 216 MB                                                                        | 2026-11-06 | Empty it, then `npx wrangler r2 bucket delete lfsx-test` (check first).                                        |
-| `lfsx-test-seed` | Artifacts repo (namespace `test`) created by `scripts/create-repo.sh` in R6: seed commit plus two LFS pointers                                                                | 2026-11-07 | `npx wrangler artifacts repos delete lfsx-test-seed --namespace test`                                          |
-| R6 token         | Write token for `lfsx-test-seed`, 2 days (expires 2026-11-09), in a scratchpad file outside the repo, never printed                                                           | 2026-11-07 | Expires on its own; the scratchpad is temporary.                                                               |
-| B1 token         | Read token for `test/test`, 10 minutes, minted by `scripts/b1-checks.sh`, never printed                                                                                       | 2026-11-07 | Expired on its own.                                                                                            |
-| R2 API token     | S3 key pair with access to `lfsx-test` only (403 on other buckets), in `.env` and as Worker secrets                                                                           | 2026-11-06 | Revoke in the dashboard (R2, Manage API tokens), then remove the Worker secrets.                               |
-| R5 test tokens   | Four Artifacts tokens for `test/test` minted by `scripts/r5-tokens.sh`: read 60 s, read 600 s, write 600 s, read 2 days (expires 2026-11-09). Values never printed or stored. | 2026-11-07 | They expire on their own. To revoke earlier: dashboard (Artifacts, repo, tokens).                              |
+| Resource         | Kind                                                                                                                                                                               | Created    | Removal command                                                                                                |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------- |
+| `hoard`          | Worker on `hoard.<subdomain>.workers.dev`, with secrets `ACCOUNT_ID`, `R2_LFS_BUCKET`, `R2_ACCESS_KEY`, `R2_SECRET_ACCESS_KEY`; R3 and R4 spike code                               | 2026-11-06 | `npx void project delete` (check the docs first). Not prefixed `lfsx-test-`, because it is the project Worker. |
+| `test/test`      | Artifacts repo (namespace `test`, repo `test`), holds R2 to R5 test data, about 100 MiB                                                                                            | 2026-11-06 | TODO: record command. Name predates the `lfsx-test-` prefix rule.                                              |
+| `lfsx-test`      | R2 bucket (created by the maintainer), holds R4 and R6 objects under `test/<repo>/<oid>`, about 216 MB                                                                             | 2026-11-06 | Empty it, then `npx wrangler r2 bucket delete lfsx-test` (check first).                                        |
+| `lfsx-test-seed` | Artifacts repo (namespace `test`) created by `scripts/create-repo.sh` in R6: seed commit plus two LFS pointers                                                                     | 2026-11-07 | `npx wrangler artifacts repos delete lfsx-test-seed --namespace test`                                          |
+| R6 token         | Write token for `lfsx-test-seed`, 2 days (expires 2026-11-09), in a scratchpad file outside the repo, never printed                                                                | 2026-11-07 | Expires on its own; the scratchpad is temporary.                                                               |
+| B1 token         | Read token for `test/test`, 10 minutes, minted by `scripts/b1-checks.sh`, never printed                                                                                            | 2026-11-07 | Expired on its own.                                                                                            |
+| R2 API token     | S3 key pair with access to `lfsx-test` only (403 on other buckets), in `.env` and as Worker secrets                                                                                | 2026-11-06 | Revoke in the dashboard (R2, Manage API tokens), then remove the Worker secrets.                               |
+| B5 probe token   | Read token for `test/lfsx-test-seed`, 10 minutes, minted by `scripts/b5-probe.sh`, never printed or stored. The B2 run's repo `lfsx-test-b2-1794058898` was deleted by its script. | 2026-11-07 | Expires on its own.                                                                                            |
+| R5 test tokens   | Four Artifacts tokens for `test/test` minted by `scripts/r5-tokens.sh`: read 60 s, read 600 s, write 600 s, read 2 days (expires 2026-11-09). Values never printed or stored.      | 2026-11-07 | They expire on their own. To revoke earlier: dashboard (Artifacts, repo, tokens).                              |
 
 ## Wrong assumptions
 
@@ -791,9 +793,9 @@ Reading the table:
   operations. On an account that already pays for Workers Paid, the difference is only
   the Artifacts operations. That money buys the seamless setup (one URL, one credential,
   no committed `.lfsconfig`) with everything on Cloudflare.
-- Unknown: whether the `info/refs` validation calls count as Artifacts operations. If
-  each LFS batch call costs one operation, a busy repo pays about $0.15 per 1,000 batch
-  calls. Check the Artifacts usage metrics after B1.
+- Unknown at G1: whether the `info/refs` validation calls count as Artifacts
+  operations. Answered in B5: they produce no Artifacts events, so LFS batch calls add
+  no operations.
 - R2 storage only grows, because LFS has no server-side garbage collection (B4).
 
 ### 4. What breaks if Cloudflare changes Artifacts?
@@ -1006,3 +1008,87 @@ What it means:
   mismatched bytes are rejected by R2, and the token contract still holds.
 - Unattended test runs on Windows must neutralize inherited askpass helpers, not only
   set `GIT_TERMINAL_PROMPT=0` and `GCM_INTERACTIVE=never`.
+
+## B5: do hoard's access checks count as Artifacts operations?
+
+Date: 2026-11-07, before Artifacts billing starts (2026-11-12), so the runs cost nothing.
+
+### What the docs say
+
+- Pricing (developers.cloudflare.com/artifacts/platform/pricing/, updated 2026-10-28):
+  "Operations: the number of repo operations, such as `create`, `push`, `pull`, and
+  `clone`." It does not map operations to Git HTTP requests, and does not mention
+  `info/refs`, control-plane calls, tokens, or failed requests.
+- Metrics (developers.cloudflare.com/artifacts/observability/metrics/, updated
+  2026-04-25): GraphQL dataset `artifactsEventsAdaptiveGroups`, filtered by
+  `accountTag`, kept for 31 days. Metric `count` ("includes successful actions and
+  errors"), dimensions `repository`, `eventKind` (`action` or `error`), `eventType`,
+  `errorMessage` and time buckets down to one minute. Documented action types are
+  `create`, `fork`, `push`, `pull`, `delete`. The roadmap's page title "Monitor
+  repository usage" does not exist; this Metrics page is the nearest.
+- Neither page says whether metric events and billed operations are the same count.
+
+### Method
+
+`scripts/b5-usage.sh <start>` queries the dataset (read only; API token from
+`wrangler auth token`, passed only in a header). `scripts/b5-probe.sh` sends three kinds
+of traffic to the existing `test/lfsx-test-seed` repo, one clock minute each, with one
+10 minute read token:
+
+- A (13:39 UTC): 20 direct `GET info/refs?service=git-upload-pack` to Artifacts with no
+  `Git-Protocol` header. This is exactly the request hoard's access check sends.
+- B (13:40): 20 LFS batch download calls through the deployed hoard. Each runs one
+  check of kind A, then answers with a per-object 404 for an unstored oid.
+- C (13:41): 3 `git clone` straight from Artifacts, as a reference.
+
+Then `scripts/b2-integration.sh` ran once (13:41:38 to 13:42:28, 23 of 23 passed, repo
+`lfsx-test-b2-1794058898` created and deleted by the script).
+
+### Results (redacted)
+
+Probe (all A and B requests answered 200, all clones succeeded):
+
+```
+2026-11-07T13:38:00Z  test/lfsx-test-seed  action  token_create  1
+2026-11-07T13:41:00Z  test/lfsx-test-seed  action  pull          3
+```
+
+No events at all in 13:39 (A) or 13:40 (B). The 3 clones gave 3 `pull` events.
+
+B2 run, all events for its repo:
+
+| Event          | Count | Matches in the script                                      |
+| -------------- | ----- | ---------------------------------------------------------- |
+| `create`       | 1     | `create-repo.sh` creates the repo                          |
+| `token_create` | 2     | write token (`create-repo.sh`) and read token              |
+| `push`         | 3     | seed push, step 1 push, step 3 push                        |
+| `pull`         | 5     | clones in steps 1 (two), 2, 4 and 5                        |
+| `delete`       | 1     | cleanup                                                    |
+| (none)         | 0     | about 10 LFS batch calls (one access check each), the      |
+|                |       | refused read-token push (403 at `info/refs`), and the four |
+|                |       | step 7 probes (200, 403, 200, 401)                         |
+
+12 events, the same breakdown as the previous B2 run (`lfsx-test-b2-1794054307`, earlier
+the same day). Events appeared in the dataset about 3 minutes after the requests.
+
+The history since 2026-11-06 (128 events) also shows types the Metrics page does not
+list: `token_create`, `read`, `namespace_list`, and errors such as `clientError` with
+"push rejected" (R2 limit probes) and "token_create rejected". Refused `info/refs`
+requests (401, 403) never produced an error event.
+
+### What it means
+
+- A ref advertisement (`info/refs`) alone is not an Artifacts event, whether it succeeds
+  or is refused. `pull` is counted for a real fetch (upload-pack) and `push` for a real
+  receive-pack. hoard's access checks add no operations, so the LFS side of hoard costs
+  nothing in Artifacts operations.
+- Token minting (`token_create`), `create` and `delete` are events. B7's admin routes
+  will add one operation per call that mints, creates or deletes.
+- One B2 run costs 12 operations, about 0.1% of the free 10,000 per month.
+- The G1 cost estimates stand as written, and the "Unknown" bullet in G1 section 3 is
+  answered.
+- Caveat: this measures metric events, not invoice lines. The pricing page's list of
+  operations matches the action events, but billing has not started. Recheck once
+  after the first billed month (TODO).
+- D8 is settled: no cache of successful checks. It would save nothing and would delay
+  revocation and expiry by the cache window.
