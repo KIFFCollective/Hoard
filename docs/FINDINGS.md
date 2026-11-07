@@ -840,3 +840,23 @@ stays for Phase 2.
 
 2026-11-07: the maintainer gave an explicit GO for Phase 2 (B1 to B3), on the
 conditions in section 5.
+
+## B1 verify: R2 enforces a signed checksum header on presigned PUTs
+
+Date: 2026-11-07. Script: `scripts/b1-checksum-probe.ts` (aws4fetch 1.0.20, against
+`lfsx-test`, one tiny object under `probe/`, deleted afterwards). The presigned PUT was
+signed with an `x-amz-checksum-sha256` header holding the base64 SHA-256 of the content.
+
+```
+SignedHeaders: host;x-amz-checksum-sha256
+wrong bytes, correct checksum header                 400 BadDigest
+right bytes, no checksum header                      403 SignatureDoesNotMatch
+right bytes, different checksum header               403 SignatureDoesNotMatch
+right bytes, correct checksum header                 200
+cleanup DELETE                                       204
+```
+
+What it means: with the checksum signed into the URL, R2 stores only bytes whose SHA-256
+matches the oid. A client cannot drop the header or swap in another hash. This closes the
+overwrite risk from R5 for presigned uploads. Still to confirm in the deployed B1 run:
+git-lfs sends the action `header` on its PUT.
