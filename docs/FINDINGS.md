@@ -8,8 +8,8 @@ response bodies. Redact `Authorization` headers, tokens and `?expires=` suffixes
 
 Everything created for the experiment, so it can be deleted. Prefix `lfsx-test-`.
 
-| Resource | Kind | Created | Removal command |
-| -------- | ---- | ------- | --------------- |
+| Resource    | Kind                                           | Created    | Removal command                                                   |
+| ----------- | ---------------------------------------------- | ---------- | ----------------------------------------------------------------- |
 | `test/test` | Artifacts repo (namespace `test`, repo `test`) | 2026-11-06 | TODO: record command. Name predates the `lfsx-test-` prefix rule. |
 
 ## Wrong assumptions

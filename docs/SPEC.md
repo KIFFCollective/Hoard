@@ -38,12 +38,12 @@ files by pattern only, never by size.
 
 Theme words stay in docs. Code uses plain names.
 
-| Doc word    | Code name     | Meaning                                                  |
-| ----------- | ------------- | -------------------------------------------------------- |
-| hoard       | `proxy`       | The Worker as a whole                                    |
-| passthrough | `gitProxy`    | The part that streams Git smart HTTP to Artifacts        |
-| LFS handler | `lfs`         | The part that answers `info/lfs/objects/batch` and `verify` |
-| object      | `lfsObject`   | One LFS file, stored in R2 under its sha256 oid          |
+| Doc word    | Code name   | Meaning                                                     |
+| ----------- | ----------- | ----------------------------------------------------------- |
+| hoard       | `proxy`     | The Worker as a whole                                       |
+| passthrough | `gitProxy`  | The part that streams Git smart HTTP to Artifacts           |
+| LFS handler | `lfs`       | The part that answers `info/lfs/objects/batch` and `verify` |
+| object      | `lfsObject` | One LFS file, stored in R2 under its sha256 oid             |
 
 ## 2. Non-goals
 
@@ -211,13 +211,13 @@ These add to `AGENTS.md` and TECH_STACK section 2.
 
 ## 8. Open decisions
 
-| #  | Decision                                                                         | Settled by |
-| -- | -------------------------------------------------------------------------------- | ---------- |
-| D1 | Can a Void route stream Artifacts Git smart HTTP without breaking Git?           | R3         |
-| D2 | LFS auth: forward and validate the Artifacts token, or mint tokens in the Worker | R5         |
-| D3 | How a user gets one long-lived credential, given short-lived Artifacts tokens    | R5         |
-| D4 | Can new repos be seeded with `.gitattributes` by forking a template repo?        | R6         |
-| D5 | Garbage collection of unreferenced LFS objects: never delete, or scan reachability | B4       |
+| #   | Decision                                                                           | Settled by |
+| --- | ---------------------------------------------------------------------------------- | ---------- |
+| D1  | Can a Void route stream Artifacts Git smart HTTP without breaking Git?             | R3         |
+| D2  | LFS auth: forward and validate the Artifacts token, or mint tokens in the Worker   | R5         |
+| D3  | How a user gets one long-lived credential, given short-lived Artifacts tokens      | R5         |
+| D4  | Can new repos be seeded with `.gitattributes` by forking a template repo?          | R6         |
+| D5  | Garbage collection of unreferenced LFS objects: never delete, or scan reachability | B4         |
 
 ## 9. Acceptance criteria for the experiment
 

@@ -11,11 +11,16 @@ person (accounts, money, decisions).
   2026-11-06, with `ACCOUNT_ID`, `ARTIFACTS_NAMESPACE`, `ARTIFACTS_REPO` and
   `ARTIFACTS_REMOTE`. Tokens look short lived (SPEC 5.1), so refresh it if R3 starts
   more than a day later.
-- **[Agent] Project scaffolding** at the start of R3: `package.json` with the
-  TECH_STACK scripts and pinned versions, `npm install`, and a passing `vp check`.
 - **[Agent] Finish R0** (roadmap): token minting, naming rules, Basic auth.
 
 ## Later
+
+- **[Agent] Recheck `Temporal` on the deployed Worker** at the first deploy (R3).
+  `GET /api/health` reports it missing in local dev. hoard only needs plain seconds for
+  `expires_in`, so this blocks nothing.
+- **[Operator] npm audit reports 15 vulnerabilities** (9 moderate, 6 high) in the pinned
+  toolchain as of 2026-11-06. Not fixed, because `npm audit fix` would move pinned
+  versions. Review at the next deliberate upgrade.
 
 - **[Operator] Create a throwaway R2 bucket and R2 API token** for R4 (ask the agent to
   name it `lfsx-test-...`).
