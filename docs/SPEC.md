@@ -75,7 +75,7 @@ git / git-lfs client
 git-lfs derives its server URL from the Git remote by default, so if the remote is the
 proxy, LFS discovery needs no configuration. The client also sends the same credentials
 to the LFS routes that it used for Git, because both are on the same host (observed in
-R1 against Artifacts directly; still to confirm through the proxy in R3).
+R1 against Artifacts directly, and through the deployed proxy in R3).
 
 R2 keys are `<namespace>/<repo>/<oid>`, so objects are isolated per repo.
 
@@ -86,9 +86,10 @@ Fallback if the passthrough fails (R3): a standalone LFS server plus a committed
 
 TECH_STACK 8.3 says never to pass large files through a Worker request body. The
 passthrough does pass Git pack data through the Worker. The amount is bounded by the
-Artifacts limit of 64 MiB per push, and the Workers request body limit is reported as
-about 100 MB (VERIFY in R3). LFS file bytes still go directly to R2. Accepted for the
-experiment; revisit at G1.
+Artifacts limit of 64 MiB per push. Cloudflare's edge buffers each request body before
+the Worker runs, so the Workers request body limit also applies: 100 MB on Free and Pro
+plans (checked in R3, where a 60 MiB push passed). LFS file bytes still go directly to
+R2. Accepted for the experiment; revisit at G1.
 
 ## 4. Stack
 
@@ -104,8 +105,9 @@ Core stack is KIFF Full Stack Cloudflare (`docs/TECH_STACK.md`). Project choices
 - Workers Paid plan, because Artifacts requires it. This breaks TECH_STACK principle 8
   (free tier); recorded in `docs/DECISIONS.md`.
 
-VERIFY in R3: a Void catch-all route can stream request and response bodies for Git
-smart HTTP without buffering or changing headers.
+Checked in R3: a Void catch-all route passes Git smart HTTP through without changing
+headers or bodies, locally and deployed. The first deploy needs
+`cloudflare.workers_dev: true` in `void.config.ts`, or the workers.dev URL stays off.
 
 ## 5. Facts
 
@@ -141,7 +143,8 @@ Raw evidence lives in `docs/FINDINGS.md`. Sources live in `docs/REFERENCES.md`.
   S3 API domain only (`<account>.r2.cloudflarestorage.com`). Single PUT max is 5 GiB.
   Multipart max is 5 TiB, with a 5 MiB minimum part, at most 10,000 parts, and all
   non-final parts the same size.
-- Workers request bodies cap at about 100 MB (reported by prior art).
+- Workers request bodies cap at 100 MB on Free and Pro, 200 MB on Business, set by the
+  domain's plan (Workers limits page, read 2026-11-06).
 
 ### 5.3 Git LFS (VERIFY against github.com/git-lfs/git-lfs/tree/main/docs)
 
@@ -213,7 +216,7 @@ These add to `AGENTS.md` and TECH_STACK section 2.
 
 | #   | Decision                                                                           | Settled by |
 | --- | ---------------------------------------------------------------------------------- | ---------- |
-| D1  | Can a Void route stream Artifacts Git smart HTTP without breaking Git?             | R3         |
+| D1  | Can a Void route stream Artifacts Git smart HTTP without breaking Git? Yes (R3).   | R3         |
 | D2  | LFS auth: forward and validate the Artifacts token, or mint tokens in the Worker   | R5         |
 | D3  | How a user gets one long-lived credential, given short-lived Artifacts tokens      | R5         |
 | D4  | Can new repos be seeded with `.gitattributes` by forking a template repo?          | R6         |

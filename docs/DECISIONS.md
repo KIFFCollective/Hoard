@@ -53,3 +53,26 @@ One short entry per non-obvious choice. Newest at the bottom.
   `dist/`, and no longer copies `.env` into it. `.cloudflare/` is gitignored, as the Void
   setup guide says. Checked after the upgrade: `vp check`, `vp test` (3 tests),
   `vp build`, and `GET /api/health` on `vp dev`.
+- 2026-11-06: R3 passthrough forwards only an allowlist of request headers (`accept`,
+  `authorization`, `content-type`, `content-encoding`, `git-protocol`, `user-agent`) and
+  only the three smart HTTP endpoints. Other paths under `/git/` get 404, so the proxy
+  cannot reach other Artifacts paths. Response headers pass through except
+  `set-cookie`. Simpler than a general proxy and enough for Git (FINDINGS, R3).
+- 2026-11-06: Namespace and repo names use a provisional pattern
+  (`[A-Za-z0-9][A-Za-z0-9._-]{0,99}`) until the Artifacts naming rules are recorded (R0).
+- 2026-11-06: Logs show a credential only as its scheme plus the first 8 hex characters
+  of the SHA-256 of the whole header value. That proves two requests carried the same
+  credential without revealing it.
+- 2026-11-06: `ACCOUNT_ID` is declared in `env.ts`, so only it reaches the Worker. The
+  client-side `ARTIFACTS_TOKEN` in `.env` is not declared and stays out of the Worker.
+  The maintainer set it remotely with `npx void secret put ACCOUNT_ID`.
+- 2026-11-06: `void.config.ts` sets `cloudflare.workers_dev: true`, `preview_urls: false`
+  and `routes: []`. Without the block, the first deploy left the workers.dev URL off
+  (error 1042). Preview URLs are off because R3 does not need them. This reverses the
+  earlier choice to omit the `cloudflare` block.
+- 2026-11-06: The R3 smoke script is `scripts/r3-smoke.sh` (renamed from
+  `r3-local.sh`) and takes `PROXY` for either the dev server or the deployed Worker.
+- 2026-11-06: R3 settled open decision D1. The passthrough works deployed, including a
+  60 MiB push and gzip request bodies. Cloudflare's edge buffers each request body
+  before the Worker runs, so every push is bound by the Workers request body limit
+  (100 MB on Free and Pro). Artifacts' 64 MiB push limit is lower, so it binds first.

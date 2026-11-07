@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vite-plus/test";
-import { redactArtifactsTokens, redactHeaders } from "../server/redact.ts";
+import { describeAuthorization, redactArtifactsTokens, redactHeaders } from "../server/redact.ts";
 
 describe("redactHeaders", () => {
   test("hides secret headers and keeps the rest", () => {
@@ -26,5 +26,14 @@ describe("redactArtifactsTokens", () => {
     expect(redactArtifactsTokens("GET /git/ns/repo.git/info/refs")).toBe(
       "GET /git/ns/repo.git/info/refs",
     );
+  });
+});
+
+describe("describeAuthorization", () => {
+  test("shows the scheme and a fingerprint, never the value", async () => {
+    const described = await describeAuthorization("Bearer secret-token");
+    expect(described).toMatch(/^Bearer #[0-9a-f]{8}$/);
+    expect(described).not.toContain("secret");
+    expect(await describeAuthorization(null)).toBe("none");
   });
 });

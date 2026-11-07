@@ -20,7 +20,7 @@ must be verified. Record each page here with its URL and read date when it is ch
 
 - R2 presigned URLs: https://developers.cloudflare.com/r2/api/s3/presigned-urls/
 - R2 limits (single PUT, multipart): https://developers.cloudflare.com/r2/platform/limits/
-- Workers limits (request body size): https://developers.cloudflare.com/workers/platform/limits/
+- Workers limits (request body size): https://developers.cloudflare.com/workers/platform/limits/ (read 2026-11-06: 100 MB Free and Pro, 200 MB Business, by domain plan)
 
 ## Void
 

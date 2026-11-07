@@ -17,3 +17,20 @@ export function redactHeaders(headers: Headers): Record<string, string> {
 export function redactArtifactsTokens(text: string): string {
   return text.replace(/art_v\d+_[A-Za-z0-9_-]+(\?expires=\d+)?/g, "<redacted>");
 }
+
+// A short, stable fingerprint of a secret, so logs can show that two requests carried
+// the same credential without showing the credential. First 8 hex chars of SHA-256.
+export async function fingerprint(secret: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
+  return [...new Uint8Array(digest).slice(0, 4)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+// Describes an Authorization header for logs: its scheme and a fingerprint of the whole
+// value, for example "Bearer #1a2b3c4d", or "none" when the header is missing.
+export async function describeAuthorization(value: string | null): Promise<string> {
+  if (value === null) return "none";
+  const scheme = value.split(" ")[0] ?? "unknown";
+  return `${scheme} #${await fingerprint(value)}`;
+}

@@ -5,7 +5,13 @@ export default defineConfig({
     compatibility_date: "2026-11-01",
   },
 
-  // No `cloudflare` block yet. Nothing is deployed, so there are no dashboard-managed
-  // routes or visibility settings for Void to match. An R2 binding for a throwaway
-  // `lfsx-test-` bucket is added in R4 (docs/roadmap/v1.md).
+  cloudflare: {
+    // How the Worker is reached. Without `workers_dev: true` the first deploy left the
+    // workers.dev URL off (Cloudflare error 1042). Version preview URLs are not needed.
+    // Change these here, never in the dashboard, so Void's record matches Cloudflare.
+    workers_dev: true,
+    preview_urls: false,
+    routes: [],
+    // An R2 binding for a throwaway `lfsx-test-` bucket is added in R4.
+  },
 });
