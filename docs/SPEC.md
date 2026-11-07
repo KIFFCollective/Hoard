@@ -4,9 +4,10 @@ A Cloudflare Worker proxy in front of Cloudflare Artifacts that makes large file
 with plain git. Git traffic goes to Artifacts, and Git LFS traffic goes to R2. Users run
 ordinary git commands and never see the split.
 
-Status: BUILD (Phase 2). Phase 1 research is done and the go/no-go gate G1 passed: the
-maintainer gave an explicit GO on 2026-11-07 (`docs/FINDINGS.md`, G1), scoped to small
-teams with operator-managed repos and the conditions listed there.
+Status: v1 released as `v0.1.0` (2026-11-07). Phase 1 research passed the go/no-go gate
+G1 (`docs/FINDINGS.md`, G1), scoped to small teams with operator-managed repos and the
+conditions listed there. Next: `docs/roadmap/v2.md` (CI and cost check, expired-token
+handling, admin routes for repo management, fork support, garbage collection).
 
 ## 1. Goal
 
@@ -55,7 +56,10 @@ Theme words stay in docs. Code uses plain names.
   hoard only supplies the LFS side plus a passthrough.
 - Any web UI or dashboard.
 - Multi-tenant billing or user management beyond the chosen token scheme.
-- LFS transfer adapters other than `basic` in the first version.
+- Self-service for untrusted users. The audience is a small trusted team; repo
+  management (v2 admin routes) is for the operator only (decided 2026-11-07).
+- Per-person credentials across repos (R5 option B). Not planned for v2.
+- LFS transfer adapters other than `basic` (so no files over 5 GiB).
 - The LFS file locking API.
 
 ## 3. Architecture
@@ -66,8 +70,11 @@ git / git-lfs client
         v
    hoard Worker (one hostname)
         |
-        |-- .../info/lfs/objects/batch   -> LFS handler -> presigned R2 URLs
-        |-- .../info/lfs/objects/verify  -> LFS handler -> HEAD object in R2
+        |-- .../info/lfs/objects/batch   -> LFS handler: access check with Artifacts,
+        |                                   HEAD in R2, presigned R2 URLs
+        |-- .../info/lfs/locks/verify    -> "no locks"
+        |-- /admin/...                   -> v2 (planned, B7): operator repo management
+        |                                   through the Artifacts binding
         |
         `-- everything else (info/refs, git-upload-pack, git-receive-pack)
                                          -> streamed passthrough to Artifacts
@@ -237,7 +244,11 @@ These add to `AGENTS.md` and TECH_STACK section 2.
 | D2  | LFS auth: forward and validate the Artifacts token, or mint tokens in the Worker. Decided: forward and validate (option A), 2026-11-07. | R5         |
 | D3  | How a user gets one long-lived credential. R5: tokens can live up to a year, minted by the operator.                                    | R5         |
 | D4  | How new repos get the seeded `.gitattributes`. Decided: operator script `scripts/create-repo.sh` (R6).                                  | R6         |
-| D5  | Garbage collection of unreferenced LFS objects: never delete, or scan reachability                                                      | B4         |
+| D5  | Garbage collection of unreferenced LFS objects: never delete, delete with the repo, or mark and sweep with a grace period               | R8 (v2)    |
+| D6  | Admin authentication for `/admin/` routes. Proposed: one `ADMIN_TOKEN` secret, constant-time compare                                    | B7 (v2)    |
+| D7  | Fork support: copy objects on hoard-made forks, and/or look up the parent on a miss (needs `info().source`)                             | R7, B8     |
+| D8  | Cache successful access checks briefly? Only if checks are billed and matter; delays revocation                                         | B5 (v2)    |
+| D9  | Artifacts binding through Void, or the REST API with a Cloudflare API token, for repo management                                        | R7 (v2)    |
 
 ## 9. Acceptance criteria for the experiment
 

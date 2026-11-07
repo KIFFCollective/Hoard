@@ -5,8 +5,8 @@ person (accounts, money, decisions).
 
 ## Open now
 
-Nothing blocking. Next optional steps are the B4 stretch items in `docs/roadmap/v1.md`
-(garbage collection, fork support, a trusted-team shared pool), each its own decision.
+Nothing blocking. Work continues with `docs/roadmap/v2.md`, starting with B5 (CI and
+cost check). Each v2 milestone lists what it needs; ask before deploys and new resources.
 
 ## Maintenance
 

@@ -5,14 +5,16 @@ sends Git traffic to Artifacts and LFS traffic to R2. Read `docs/SPEC.md` first,
 the roadmap milestone the maintainer names. Check `docs/TODO.md` for open items flagged
 **[Agent]** or **[Operator]**.
 
-The project is in Phase 2 (build): G1 passed on 2026-11-07. Work through B1, B2 and B3
-in `docs/roadmap/v1.md`, honoring the GO conditions in `docs/FINDINGS.md` (G1, section 5).
-Phase 1 evidence stays in `docs/FINDINGS.md`.
+v1 is done and released as `v0.1.0`. Current work is `docs/roadmap/v2.md`: take the
+first milestone in its order table that is not ticked, one milestone per session. Keep
+honoring the GO conditions in `docs/FINDINGS.md` (G1, section 5).
 
 ## Where things live
 
 - `docs/SPEC.md`: the stable contract.
-- `docs/roadmap/v1.md`: milestones and checklists (R0 to R6, G1, F1, B1 to B4).
+- `docs/roadmap/v2.md`: current milestones (B5 to B9, R7, R8, P1) and their order.
+- `docs/roadmap/v1.md`: finished v1 milestones (R0 to R6, G1, F1, B1 to B4).
+- `README.md`: operator and user documentation. Update it when behavior changes.
 - `docs/FINDINGS.md`: research log with raw evidence, and the throwaway resources table.
 - `docs/DECISIONS.md`: one entry per non-obvious choice, newest at the bottom.
 - `docs/TODO.md`: open work, flagged [Operator] (needs the maintainer) or [Agent].

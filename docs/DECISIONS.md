@@ -133,3 +133,9 @@ One short entry per non-obvious choice. Newest at the bottom.
 - 2026-11-07: The maintainer confirmed the completed SPEC 7 sentence. Cleanup items (test
   resources, Artifacts issues, TECH_STACK update, `.env` tokens) moved to a non-blocking
   "Potential cleanup" section in TODO; agents keep it accurate but do not raise it.
+- 2026-11-07: v2 planned with the maintainer (`docs/roadmap/v2.md`). Audience stays a
+  small trusted team. In scope: CI and the Artifacts cost check (B5), expired-token
+  handling (B6), an Artifacts binding spike (R7), operator admin routes for repo
+  management (B7), fork support (B8), garbage collection design and build (R8, B9).
+  Planned only: a custom domain (P1). Not planned: per-person credentials, files over
+  5 GiB, the trusted-team shared pool. SPEC open decisions D5 to D9 added.
