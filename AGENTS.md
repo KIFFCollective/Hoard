@@ -5,8 +5,9 @@ sends Git traffic to Artifacts and LFS traffic to R2. Read `docs/SPEC.md` first,
 the roadmap milestone the maintainer names. Check `docs/TODO.md` for open items flagged
 **[Agent]** or **[Operator]**.
 
-The project is in Phase 1 (research). If the maintainer says "get started on R3", read
-`docs/roadmap/v1.md` and begin there.
+The project is in Phase 2 (build): G1 passed on 2026-11-07. Work through B1, B2 and B3
+in `docs/roadmap/v1.md`, honoring the GO conditions in `docs/FINDINGS.md` (G1, section 5).
+Phase 1 evidence stays in `docs/FINDINGS.md`.
 
 ## Where things live
 
