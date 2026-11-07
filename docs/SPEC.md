@@ -4,8 +4,9 @@ A Cloudflare Worker proxy in front of Cloudflare Artifacts that makes large file
 with plain git. Git traffic goes to Artifacts, and Git LFS traffic goes to R2. Users run
 ordinary git commands and never see the split.
 
-Status: EXPERIMENT. Research comes first (`docs/roadmap/v1.md`, Phase 1). Build only if
-the go/no-go gate G1 passes and the maintainer gives an explicit go.
+Status: BUILD (Phase 2). Phase 1 research is done and the go/no-go gate G1 passed: the
+maintainer gave an explicit GO on 2026-11-07 (`docs/FINDINGS.md`, G1), scoped to small
+teams with operator-managed repos and the conditions listed there.
 
 ## 1. Goal
 

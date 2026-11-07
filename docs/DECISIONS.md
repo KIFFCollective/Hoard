@@ -110,3 +110,5 @@ One short entry per non-obvious choice. Newest at the bottom.
   Void config. A template fork stays the path if self-service creation is wanted later.
 - 2026-11-07: `seed/gitattributes` holds the seeded LFS patterns as a plain file (no
   leading dot, so it does not apply to this repo). The pattern list is a draft.
+- 2026-11-07: G1 passed. The maintainer gave an explicit GO for Phase 2 (B1 to B3),
+  scoped to small teams with operator-managed repos, on the conditions in FINDINGS G1.

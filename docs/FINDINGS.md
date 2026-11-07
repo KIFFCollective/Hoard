@@ -835,3 +835,8 @@ See the resources table near the top: the `test/test` and `lfsx-test-seed` Artif
 repos, the `lfsx-test` R2 bucket (about 216 MB), the R2 API token and its Worker
 secrets, and the short-lived test tokens (they expire on their own). The `hoard` Worker
 stays for Phase 2.
+
+### Decision
+
+2026-11-07: the maintainer gave an explicit GO for Phase 2 (B1 to B3), on the
+conditions in section 5.
