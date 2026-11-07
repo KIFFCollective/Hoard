@@ -21,7 +21,7 @@ function required(name: string): string {
   return value;
 }
 
-async function sha256(bytes: Uint8Array): Promise<Uint8Array> {
+async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
 }
 
@@ -49,7 +49,7 @@ const signed = await client.sign(
 const presigned = signed.url;
 console.log("SignedHeaders:", new URL(presigned).searchParams.get("X-Amz-SignedHeaders"));
 
-async function put(label: string, body: Uint8Array, headers: Record<string, string>) {
+async function put(label: string, body: Uint8Array<ArrayBuffer>, headers: Record<string, string>) {
   const response = await fetch(presigned, { method: "PUT", body, headers });
   const text = await response.text();
   const code = /<Code>([^<]+)<\/Code>/.exec(text)?.[1] ?? "";
