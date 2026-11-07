@@ -130,3 +130,6 @@ One short entry per non-obvious choice. Newest at the bottom.
   the default. Operators edit it before creating repos.
 - 2026-11-07: License is AGPL-3.0-or-later (`LICENSE.md`, same text as other KIFF
   projects; `package.json` license field). First release `0.1.0`, tagged `v0.1.0`.
+- 2026-11-07: The maintainer confirmed the completed SPEC 7 sentence. Cleanup items (test
+  resources, Artifacts issues, TECH_STACK update, `.env` tokens) moved to a non-blocking
+  "Potential cleanup" section in TODO; agents keep it accurate but do not raise it.

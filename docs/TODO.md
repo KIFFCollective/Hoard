@@ -5,32 +5,40 @@ person (accounts, money, decisions).
 
 ## Open now
 
-- **[Operator] Replace the 24 hour initial token** with a long-lived one before the
-  current token expires (about 2026-11-07, late), for example
-  `npx wrangler artifacts repos issue-token test --namespace test --scope write --ttl 2592000`
-  (30 days). Put it in `.env` as `ARTIFACTS_TOKEN`.
-- **[Operator] Remove `R2_TOKEN` from `.env`** if nothing else uses it. Presigning uses
-  the S3 key pair; hoard never reads `R2_TOKEN`.
-- **[Operator] Confirm SPEC 7, last principle.** The sentence about third-party code
-  was cut off in the source draft and completed on 2026-11-06. Check the wording.
-- **[Operator] File the Artifacts issue** drafted in `docs/ISSUES.md` (token status codes
-  or a token check), then add its link there and in `docs/REFERENCES.md`.
+Nothing blocking. Next optional steps are the B4 stretch items in `docs/roadmap/v1.md`
+(garbage collection, fork support, a trusted-team shared pool), each its own decision.
 
-## Later
+## Maintenance
 
-- **[Agent] Empty the `lfsx-test` bucket** when Phase 1 ends (about 210 MB of R4 test
-  objects), and log it in the FINDINGS resources table.
-- B1 work from R3 to R5 (access check, content-checked uploads, dedupe, `locks/verify`)
-  is tracked in the roadmap B1 checklist, not here.
-- **[Operator] Update the master TECH_STACK.md** with the new pins (Void 1.6.2, Vite+
-  1.5.0, hono 4.13.17), the `.cloudflare/` build output, the esbuild override, and the
-  need for `cloudflare.workers_dev: true` on a first deploy (see DECISIONS 2026-11-06),
-  then pull it into this project. The local copy still says Void 1.4.0.
 - **[Agent] Drop the `@esbuild-kit/core-utils` esbuild override** once drizzle-kit
   stops depending on `@esbuild-kit/esm-loader`. Check at each Void upgrade with
   `npm ls esbuild`.
 - **[Agent] Recheck `Temporal`** at each compatibility date bump. It is missing locally
   and deployed (2026-11-06). hoard only needs plain seconds for `expires_in`, so this
   blocks nothing.
-- **[Agent] Delete the `test/test` Artifacts repo** once Phase 1 no longer needs it, and
-  log it in the FINDINGS resources table. It holds about 65 MiB of R3 test data.
+- **[Agent] Rerun `scripts/b2-integration.sh`** after deploys that touch the LFS or
+  passthrough code, and after Artifacts announces changes (it includes the token
+  contract check from FINDINGS R5).
+
+## Potential cleanup
+
+Transitory and non-blocking. The maintainer handles these in their own time. Agents
+should keep this list accurate but not raise these items in summaries or ask about them.
+
+- **[Operator] Phase 1 test resources** (audit later): the `test/test` and
+  `lfsx-test-seed` Artifacts repos, the R2 objects in `lfsx-test` (about 216 MB under
+  `test/test/` and `test/lfsx-test-seed/`), and expired short-lived test tokens. The
+  resources table at the top of `docs/FINDINGS.md` lists them with removal commands.
+- **[Operator] Draft and file the Artifacts issues** in `docs/ISSUES.md` (token status
+  codes or a token check; the vague zlib error near 32 MiB). Add the links there and in
+  `docs/REFERENCES.md` once filed.
+- **[Operator] Update the master TECH_STACK.md** with the new pins (Void 1.6.2, Vite+
+  1.5.0, hono 4.13.17), the `.cloudflare/` build output, the esbuild override, and the
+  need for `cloudflare.workers_dev: true` on a first deploy (see DECISIONS 2026-11-06),
+  then pull it into this project. The local copy still says Void 1.4.0.
+- **[Operator] Remove `R2_TOKEN` from `.env`.** hoard never reads it; presigning uses the
+  S3 key pair.
+- **[Operator] `ARTIFACTS_TOKEN` in `.env`** is the 24 hour initial token and expires
+  2026-11-07. Only `scripts/r3-smoke.sh`, `r4-smoke.sh`, `r2-limits.sh`, `r5-tokens.sh`
+  and `b1-checks.sh` use it. `scripts/b2-integration.sh` mints its own tokens. Replace it
+  only if those older scripts are needed again.

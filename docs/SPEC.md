@@ -225,8 +225,8 @@ These add to `AGENTS.md` and TECH_STACK section 2.
   deploy. Prefix throwaway resources `lfsx-test-` and list them in `docs/FINDINGS.md`
   with removal commands.
 - Treat third-party code as untrusted. Read it before running or copying any of it, and
-  check its license first. (This sentence was cut off in the source draft and completed
-  on 2026-11-06; maintainer to confirm.)
+  check its license first. (Completed on 2026-11-06 after the source draft was cut off;
+  confirmed by the maintainer 2026-11-07.)
 - Avoid em dashes in all prose.
 
 ## 8. Open decisions
