@@ -14,6 +14,8 @@ person (accounts, money, decisions).
 - **[Operator] Confirm SPEC 7, last principle.** The sentence about third-party code
   was cut off in the source draft and completed on 2026-11-06. Check the wording.
 - **[Agent] Finish R0** (roadmap): record the Artifacts namespace and repo naming rules.
+- **[Operator] File the Artifacts issue** drafted in `docs/ISSUES.md` (token status codes
+  or a token check), then add its link there and in `docs/REFERENCES.md`.
 
 ## Later
 
@@ -22,10 +24,8 @@ person (accounts, money, decisions).
   with a misleading `Missing x-amz-content-sha256` error (FINDINGS, R4).
 - **[Agent] Empty the `lfsx-test` bucket** when Phase 1 ends (about 210 MB of R4 test
   objects), and log it in the FINDINGS resources table.
-
-- **[Agent] Decide how to answer `POST .../info/lfs/locks/verify`** in B1. Today the
-  proxy answers 404 before every LFS push (FINDINGS, R3). git-lfs carries on, but the
-  real handler should answer explicitly so users see no locking warning.
+- B1 work from R3 to R5 (access check, content-checked uploads, dedupe, `locks/verify`)
+  is tracked in the roadmap B1 checklist, not here.
 - **[Operator] Update the master TECH_STACK.md** with the new pins (Void 1.6.2, Vite+
   1.5.0, hono 4.13.17), the `.cloudflare/` build output, the esbuild override, and the
   need for `cloudflare.workers_dev: true` on a first deploy (see DECISIONS 2026-11-06),
