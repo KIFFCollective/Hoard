@@ -11,7 +11,7 @@ Everything created for the experiment, so it can be deleted. Prefix `lfsx-test-`
 | Resource       | Kind                                                                                                                                                                          | Created    | Removal command                                                                                                |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------- |
 | `hoard`        | Worker on `hoard.<subdomain>.workers.dev`, with secrets `ACCOUNT_ID`, `R2_LFS_BUCKET`, `R2_ACCESS_KEY`, `R2_SECRET_ACCESS_KEY`; R3 and R4 spike code                          | 2026-11-06 | `npx void project delete` (check the docs first). Not prefixed `lfsx-test-`, because it is the project Worker. |
-| `test/test`    | Artifacts repo (namespace `test`, repo `test`), holds R3 and R4 test commits                                                                                                  | 2026-11-06 | TODO: record command. Name predates the `lfsx-test-` prefix rule.                                              |
+| `test/test`    | Artifacts repo (namespace `test`, repo `test`), holds R2 to R5 test data, about 100 MiB                                                                                       | 2026-11-06 | TODO: record command. Name predates the `lfsx-test-` prefix rule.                                              |
 | `lfsx-test`    | R2 bucket (created by the maintainer), holds R4 objects under `test/test/<oid>`, about 210 MB                                                                                 | 2026-11-06 | Empty it, then `npx wrangler r2 bucket delete lfsx-test` (check first).                                        |
 | R2 API token   | S3 key pair with access to `lfsx-test` only (403 on other buckets), in `.env` and as Worker secrets                                                                           | 2026-11-06 | Revoke in the dashboard (R2, Manage API tokens), then remove the Worker secrets.                               |
 | R5 test tokens | Four Artifacts tokens for `test/test` minted by `scripts/r5-tokens.sh`: read 60 s, read 600 s, write 600 s, read 2 days (expires 2026-11-09). Values never printed or stored. | 2026-11-07 | They expire on their own. To revoke earlier: dashboard (Artifacts, repo, tokens).                              |
@@ -570,3 +570,61 @@ uploads by a read-token holder.
 
 2026-11-07: the maintainer accepted option A, with the mitigations above (SPEC D2 and
 D3).
+
+## R2: limit probing
+
+Date: 2026-11-07. Client: git 2.53.0.windows.1. Script: `scripts/r2-limits.sh`, run
+with `PROXY` set so probe 1 also goes through the deployed Worker. Files are `.dat`, not
+tracked by LFS, so they reach Artifacts as normal Git blobs. Random bytes stand in for
+already-compressed files (zip, video): Artifacts sees only how well bytes compress, not
+the file type.
+
+Results (redacted, abridged):
+
+```
+-- 1. random file 1 KiB over 32 MiB
+REJECTED: random 32 MiB + 1 KiB (5s)
+    remote: error: artifacts_git_receive_pack_object_too_large: a pushed object is 33,555,456 bytes (32.0 MiB) uncompressed; the per-object limit is 33,554,432 bytes (32.0 MiB).
+    remote: error: to list files over the limit with their paths, run: git rev-list --objects --all | git cat-file --batch-check='%(objectsize) %(rest)' | awk '$1 > 33554432'
+    remote: error: the limit applies to each file, not to repository storage; retrying the same push will fail again.
+    remote: error: remove the file from the pushed commits; a later commit that deletes it is not enough.
+-- 1b. the same push through the proxy
+REJECTED: random 32 MiB + 1 KiB, via proxy (6s)
+    (identical remote messages)
+-- 2. random (incompressible, like a zip) files just under 32 MiB
+REJECTED: random 32 MiB - 1024 bytes (6s)
+    error: remote unpack failed: zlib member compressed data exceeds maximum
+     ! [remote rejected] HEAD -> main (zlib member compressed data exceeds maximum)
+ACCEPTED: random 32 MiB - 16384 bytes (8s)
+-- 3. compressible file of 40 MiB (repeated text)
+REJECTED: compressible 40 MiB text (1s)
+    remote: error: artifacts_git_receive_pack_object_too_large: a pushed object is 41,943,040 bytes (40.0 MiB) uncompressed; the per-object limit is 33,554,432 bytes (32.0 MiB).
+-- 4. push of about 66 MiB in three 22 MiB random files
+REJECTED: three 22 MiB random files in one push (12s)
+    remote: error: artifacts_git_receive_pack_request_too_large: this push sent 69,227,711 bytes (66.0 MiB); the per-push limit is 67,108,864 bytes (64.0 MiB).
+    remote: error: push in smaller steps, for example older commits first with git push <remote> <commit>:<branch>, or split large changes across commits.
+```
+
+What it means:
+
+- The per-file limit is 33,554,432 bytes of uncompressed content. A compressible file
+  over that is rejected even though it would compress to almost nothing.
+- Incompressible files hit a second check a little earlier: zlib makes them slightly
+  larger, and the compressed form must also fit. The practical ceiling for zips, video
+  and other already-compressed files is between 16 KiB and 1 KiB below 32 MiB (the exact
+  point was not searched). This confirms the docs' "rejected slightly below 32 MiB".
+- The over-limit messages are clear and actionable, and they reach the user unchanged
+  through the proxy. The near-limit message for incompressible files
+  (`zlib member compressed data exceeds maximum`) is not: it names no file and no limit.
+  Noted in `docs/ISSUES.md`.
+- The per-push limit counts the bytes sent (69,227,711 for three 22 MiB files), and the
+  message tells the user to push in smaller steps.
+- Artifacts rejects only after the whole push has been sent (5 to 12 seconds here), so a
+  user with a too-large file waits for the upload before seeing the error.
+- For hoard: a large file whose pattern is not in the seeded `.gitattributes` fails with
+  these messages. The README (B3) should show them and say "add the pattern to
+  `.gitattributes` and recommit", since the error text points at Git, not at LFS.
+- The 1 GB repo limit was not probed, as planned (SPEC 5.2).
+
+Writes: one accepted random file of 33,538,048 bytes in `test/test`. Rejected pushes
+store nothing.

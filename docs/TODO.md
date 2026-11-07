@@ -21,6 +21,9 @@ person (accounts, money, decisions).
 - **[Agent] README (B3) must explain client auth:** recommend a credential helper, and
   warn that `http.extraHeader` must be scoped to the proxy URL, or uploads to R2 fail
   with a misleading `Missing x-amz-content-sha256` error (FINDINGS, R4).
+- **[Agent] README (B3) must explain the Artifacts size errors:** show the 32 MiB and
+  64 MiB messages and the vaguer `zlib member compressed data exceeds maximum`, and say
+  "add the pattern to `.gitattributes` and recommit" (FINDINGS, R2).
 - **[Agent] Empty the `lfsx-test` bucket** when Phase 1 ends (about 210 MB of R4 test
   objects), and log it in the FINDINGS resources table.
 - B1 work from R3 to R5 (access check, content-checked uploads, dedupe, `locks/verify`)

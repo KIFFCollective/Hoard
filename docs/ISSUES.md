@@ -18,6 +18,11 @@ None filed. Candidates to watch:
   `worker.compatibility_date` in `void.config.ts`. Probably cosmetic, but confusing.
   Seen 2026-11-06; not yet filed.
 - Cloudflare Artifacts: no documented way to validate a repo token. Draft below.
+- Cloudflare Artifacts: an incompressible file just under 32 MiB (random data, 1 KiB
+  under) is rejected with `zlib member compressed data exceeds maximum`, which names no
+  file and no limit. Files over 32 MiB get a clear `artifacts_git_receive_pack_object_too_large`
+  message with the size, the limit and a command to find the file. The near-limit case
+  should get the same treatment. Seen 2026-11-07 (FINDINGS R2); not yet filed.
 
 ## Draft: document Git status codes for Artifacts tokens, or add a token check
 
