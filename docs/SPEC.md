@@ -233,7 +233,7 @@ These add to `AGENTS.md` and TECH_STACK section 2.
 | D1  | Can a Void route stream Artifacts Git smart HTTP without breaking Git? Yes (R3).                                                        | R3         |
 | D2  | LFS auth: forward and validate the Artifacts token, or mint tokens in the Worker. Decided: forward and validate (option A), 2026-11-07. | R5         |
 | D3  | How a user gets one long-lived credential. R5: tokens can live up to a year, minted by the operator.                                    | R5         |
-| D4  | Can new repos be seeded with `.gitattributes` by forking a template repo?                                                               | R6         |
+| D4  | How new repos get the seeded `.gitattributes`. Decided: operator script `scripts/create-repo.sh` (R6).                                  | R6         |
 | D5  | Garbage collection of unreferenced LFS objects: never delete, or scan reachability                                                      | B4         |
 
 ## 9. Acceptance criteria for the experiment

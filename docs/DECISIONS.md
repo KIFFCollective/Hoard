@@ -103,3 +103,10 @@ One short entry per non-obvious choice. Newest at the bottom.
   then letters, digits, `.`, `_`, `-`; namespaces 2 to 63 characters. Repo names have no
   documented length limit, so hoard caps them at 100 characters (its own rule, flagged
   as such in `server/names.ts`).
+- 2026-11-07: Repo seeding is an operator step, `scripts/create-repo.sh` (R6 option 3):
+  wrangler creates the repo and mints a write token into a file, real `git` pushes one
+  commit with `seed/gitattributes`. Artifacts has no file-write API, building Git
+  commits in the Worker is a SPEC non-goal, and a binding fork needs an undocumented
+  Void config. A template fork stays the path if self-service creation is wanted later.
+- 2026-11-07: `seed/gitattributes` holds the seeded LFS patterns as a plain file (no
+  leading dot, so it does not apply to this repo). The pattern list is a draft.

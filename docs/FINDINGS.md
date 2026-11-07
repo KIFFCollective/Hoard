@@ -8,13 +8,15 @@ response bodies. Redact `Authorization` headers, tokens and `?expires=` suffixes
 
 Everything created for the experiment, so it can be deleted. Prefix `lfsx-test-`.
 
-| Resource       | Kind                                                                                                                                                                          | Created    | Removal command                                                                                                |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------- |
-| `hoard`        | Worker on `hoard.<subdomain>.workers.dev`, with secrets `ACCOUNT_ID`, `R2_LFS_BUCKET`, `R2_ACCESS_KEY`, `R2_SECRET_ACCESS_KEY`; R3 and R4 spike code                          | 2026-11-06 | `npx void project delete` (check the docs first). Not prefixed `lfsx-test-`, because it is the project Worker. |
-| `test/test`    | Artifacts repo (namespace `test`, repo `test`), holds R2 to R5 test data, about 100 MiB                                                                                       | 2026-11-06 | TODO: record command. Name predates the `lfsx-test-` prefix rule.                                              |
-| `lfsx-test`    | R2 bucket (created by the maintainer), holds R4 objects under `test/test/<oid>`, about 210 MB                                                                                 | 2026-11-06 | Empty it, then `npx wrangler r2 bucket delete lfsx-test` (check first).                                        |
-| R2 API token   | S3 key pair with access to `lfsx-test` only (403 on other buckets), in `.env` and as Worker secrets                                                                           | 2026-11-06 | Revoke in the dashboard (R2, Manage API tokens), then remove the Worker secrets.                               |
-| R5 test tokens | Four Artifacts tokens for `test/test` minted by `scripts/r5-tokens.sh`: read 60 s, read 600 s, write 600 s, read 2 days (expires 2026-11-09). Values never printed or stored. | 2026-11-07 | They expire on their own. To revoke earlier: dashboard (Artifacts, repo, tokens).                              |
+| Resource         | Kind                                                                                                                                                                          | Created    | Removal command                                                                                                |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------- |
+| `hoard`          | Worker on `hoard.<subdomain>.workers.dev`, with secrets `ACCOUNT_ID`, `R2_LFS_BUCKET`, `R2_ACCESS_KEY`, `R2_SECRET_ACCESS_KEY`; R3 and R4 spike code                          | 2026-11-06 | `npx void project delete` (check the docs first). Not prefixed `lfsx-test-`, because it is the project Worker. |
+| `test/test`      | Artifacts repo (namespace `test`, repo `test`), holds R2 to R5 test data, about 100 MiB                                                                                       | 2026-11-06 | TODO: record command. Name predates the `lfsx-test-` prefix rule.                                              |
+| `lfsx-test`      | R2 bucket (created by the maintainer), holds R4 and R6 objects under `test/<repo>/<oid>`, about 216 MB                                                                        | 2026-11-06 | Empty it, then `npx wrangler r2 bucket delete lfsx-test` (check first).                                        |
+| `lfsx-test-seed` | Artifacts repo (namespace `test`) created by `scripts/create-repo.sh` in R6: seed commit plus two LFS pointers                                                                | 2026-11-07 | `npx wrangler artifacts repos delete lfsx-test-seed --namespace test`                                          |
+| R6 token         | Write token for `lfsx-test-seed`, 2 days (expires 2026-11-09), in a scratchpad file outside the repo, never printed                                                           | 2026-11-07 | Expires on its own; the scratchpad is temporary.                                                               |
+| R2 API token     | S3 key pair with access to `lfsx-test` only (403 on other buckets), in `.env` and as Worker secrets                                                                           | 2026-11-06 | Revoke in the dashboard (R2, Manage API tokens), then remove the Worker secrets.                               |
+| R5 test tokens   | Four Artifacts tokens for `test/test` minted by `scripts/r5-tokens.sh`: read 60 s, read 600 s, write 600 s, read 2 days (expires 2026-11-09). Values never printed or stored. | 2026-11-07 | They expire on their own. To revoke earlier: dashboard (Artifacts, repo, tokens).                              |
 
 ## Wrong assumptions
 
@@ -628,3 +630,76 @@ What it means:
 
 Writes: one accepted random file of 33,538,048 bytes in `test/test`. Rejected pushes
 store nothing.
+
+## R6: repo seeding
+
+Date: 2026-11-07. Approach (chosen with the maintainer): an operator script with real
+`git`. Artifacts has no file-write or commit API: the binding and REST API are
+control-plane only, and "the Git protocol is the data-plane interface" (Artifacts
+Repositories page). So seeding needs a Git push. Options considered:
+
+1. The Worker builds the seed commit itself (blob, tree, commit, pack) and POSTs it to
+   `git-receive-pack`. Rejected: hand-written Git object code, a SPEC non-goal, and it
+   needs an admin-protected trigger route.
+2. The Worker forks a template repo with the Artifacts binding. One call, but it needs
+   the binding through Void (undocumented) and an admin route. Kept as the path for
+   self-service repo creation later.
+3. An operator script (`scripts/create-repo.sh`): wrangler creates the repo and mints a
+   write token into a file, real `git` pushes one commit with `seed/gitattributes`.
+   Chosen.
+4. Adding the seed during the user's first push. Not possible: the proxy streams the
+   user's pack unchanged.
+
+Creating `lfsx-test-seed` through the deployed proxy (redacted):
+
+```
+Creating repo test/lfsx-test-seed
+Minting a write token (ttl 172800 seconds)
+Pushing the seed commit to https://hoard.<subdomain>.workers.dev/git/test/lfsx-test-seed.git
+Done.
+  token file:  <scratchpad>/lfsx-test-seed.token (write scope, expires 2026-11-09T08:33:29.167Z)
+```
+
+`scripts/r6-smoke.sh`, plain git with a credential helper and no `git lfs track`:
+
+```
+-- T1: clone the seeded repo
+PASS: clone
+    .gitattributes has 14 LFS patterns
+    48e1a80 Seed .gitattributes for Git LFS
+-- T2: add a .bin and a .psd with plain git add, commit, push
+Uploading LFS objects: 100% (2/2), 6.3 MB | 0 B/s, done.
+PASS: push
+    git lfs ls-files:
+      1e026959cf * cheese.bin
+      6590da18c4 * wheel.psd
+-- T3: Artifacts holds pointers, R2 holds the bytes
+PASS: cheese.bin in Git is a pointer (132 bytes)
+PASS: cheese.bin in R2 (status and size: 200 5242880)
+PASS: wheel.psd in Git is a pointer (132 bytes)
+PASS: wheel.psd in R2 (status and size: 200 1048576)
+-- T4: fresh normal clone downloads the files automatically
+PASS: fresh clone
+PASS: cheese.bin checksum matches after clone
+PASS: wheel.psd checksum matches after clone
+-- T5: expected catch: pushing an unrelated local repo is rejected
+     ! [rejected]        main -> main (fetch first)
+PASS: unrelated local repo push is rejected (status 1)
+```
+
+What it means:
+
+- The SPEC goal flow works: clone, `git add`, commit, push, with stock git and git-lfs,
+  one remote URL and one stored credential. The seeded `.gitattributes` sent both files
+  to LFS without `git lfs track`, and a fresh clone fetched them automatically.
+- Seeding helps only the "clone first" flow. A user who starts with `git init` and adds
+  hoard as a remote gets "rejected (fetch first)" and must run
+  `git pull --allow-unrelated-histories` once, or copy `seed/gitattributes` into the
+  project before the first commit. The README (B3) must show both paths.
+- The seed pattern list in `seed/gitattributes` is a draft for the maintainer.
+- `umask 077` has no effect on Windows, so the token file was readable by other local
+  users (`-rw-r--r--`). The script now says so; keep token files in a private folder.
+- Git for Windows warned about CRLF on the seed file; the committed file was LF. The
+  script now sets `core.autocrlf=false` for the seed commit.
+- Not covered: the seeded repo's token is the user's single credential, so whoever runs
+  the script must hand it over safely. hoard itself never sees it except in requests.

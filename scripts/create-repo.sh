@@ -75,6 +75,8 @@ minted="$(wrangler artifacts repos issue-token "$REPO" --namespace "$NAMESPACE" 
 TOKEN="$(echo "$minted" | json_field plaintext)"
 EXPIRES="$(echo "$minted" | json_field expires_at)"
 [ -n "$TOKEN" ] || fail "no token in the issue-token response"
+# umask makes the file private on Linux and macOS. On Windows (NTFS through Git Bash) it
+# has no effect, so keep TOKEN_FILE in a folder only you can read.
 (umask 077 && printf '%s\n' "$TOKEN" >"$TOKEN_FILE")
 
 if [ -n "$PROXY" ]; then
@@ -87,6 +89,9 @@ fi
 
 echo "Pushing the seed commit to $REMOTE"
 git init -q -b main "$WORK/seed"
+# Keep LF line endings exactly as in seed/gitattributes (Git for Windows defaults to
+# core.autocrlf=true, which only causes a warning here, but is noise).
+git -C "$WORK/seed" config core.autocrlf false
 cp "$PROJECT_DIR/seed/gitattributes" "$WORK/seed/.gitattributes"
 git -C "$WORK/seed" add .gitattributes
 git -C "$WORK/seed" -c user.name="hoard" -c user.email="hoard@invalid" \

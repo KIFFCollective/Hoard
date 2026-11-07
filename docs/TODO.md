@@ -15,12 +15,17 @@ person (accounts, money, decisions).
   was cut off in the source draft and completed on 2026-11-06. Check the wording.
 - **[Operator] File the Artifacts issue** drafted in `docs/ISSUES.md` (token status codes
   or a token check), then add its link there and in `docs/REFERENCES.md`.
+- **[Operator] Review the seeded LFS pattern list** in `seed/gitattributes` (draft from
+  R6): which file types should go to LFS by default.
 
 ## Later
 
 - **[Agent] README (B3) must explain client auth:** recommend a credential helper, and
   warn that `http.extraHeader` must be scoped to the proxy URL, or uploads to R2 fail
   with a misleading `Missing x-amz-content-sha256` error (FINDINGS, R4).
+- **[Agent] README (B3) must explain repo setup:** `scripts/create-repo.sh` for operators,
+  and for users who start with `git init`, either copy `seed/gitattributes` first or run
+  `git pull --allow-unrelated-histories` once (FINDINGS, R6).
 - **[Agent] README (B3) must explain the Artifacts size errors:** show the 32 MiB and
   64 MiB messages and the vaguer `zlib member compressed data exceeds maximum`, and say
   "add the pattern to `.gitattributes` and recommit" (FINDINGS, R2).
