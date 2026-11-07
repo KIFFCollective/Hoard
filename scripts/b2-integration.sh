@@ -28,6 +28,13 @@ R2_PREFIX="https://$ACCOUNT_ID.r2.cloudflarestorage.com/$R2_LFS_BUCKET/$NAMESPAC
 
 WORK="$(mktemp -d)"
 export GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never
+# GIT_TERMINAL_PROMPT only blocks terminal prompts. An inherited askpass helper (for
+# example VS Code's, or Git for Windows' git-askpass.exe) would wait forever for an
+# answer once a bad credential is rejected (FINDINGS B2). Answer every askpass with a
+# refusal instead, so git fails fast like a user pressing cancel.
+printf '#!/bin/sh\nexit 1\n' >"$WORK/no-askpass"
+chmod +x "$WORK/no-askpass"
+export GIT_ASKPASS="$WORK/no-askpass" SSH_ASKPASS="$WORK/no-askpass"
 
 pass=0
 fail=0
@@ -153,7 +160,9 @@ check $? "no upload to R2 (PUT requests: $puts)"
 
 say "-- 4: download with a bad token fails cleanly"
 GIT_LFS_SKIP_SMUDGE=1 clone_as writer "$REMOTE" "$WORK/four"
-g_as stranger -C "$WORK/four" lfs pull >"$WORK/pull4.log" 2>&1
+# The 120 second limit is a safety net; with no-askpass this fails within seconds.
+timeout 120 git -c credential.helper= -c credential.helper="store --file=$WORK/stranger.credentials" \
+  -C "$WORK/four" lfs pull >"$WORK/pull4.log" 2>&1
 status=$?
 [ "$status" -ne 0 ] && head -1 "$WORK/four/big.bin" | grep -q '^version https://git-lfs'
 check $? "bad token: git lfs pull fails (exit $status) and the file stays a pointer"
@@ -167,10 +176,21 @@ git -C "$WORK/five" add reader.bin
 git -C "$WORK/five" -c user.name=b2 -c user.email=b2@invalid commit -q -m "reader tries to push"
 GIT_TRACE=1 g_as reader -C "$WORK/five" push origin main >"$WORK/push5.trace" 2>&1
 status=$?
-[ "$status" -ne 0 ] && grep -q 'HTTP: 403' "$WORK/push5.trace"
-check $? "read-token push refused (exit $status, LFS batch answered 403)"
-[ "$(r2_size "$(oid_of "$WORK/five/reader.bin")")" = "404 " ] ||
-  [ "$(r2_size "$(oid_of "$WORK/five/reader.bin")" | cut -d' ' -f1)" = "404" ]
+# git asks info/refs?service=git-receive-pack before the LFS pre-push hook runs, so
+# Artifacts usually refuses a read token before hoard's LFS route is reached
+# (FINDINGS B2). Either layer refusing is correct.
+[ "$status" -ne 0 ]
+check $? "read-token push refused (exit $status)"
+grep -m1 -E "HTTP: 403|returned error: 403|Forbidden" "$WORK/push5.trace" | redact | sed 's/^/    /'
+# hoard's own LFS refusal, as seen by anyone calling the batch API directly.
+READER_OID="$(oid_of "$WORK/five/reader.bin")"
+status="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $READ_TOKEN" \
+  -H "Content-Type: application/vnd.git-lfs+json" \
+  -d "{\"operation\":\"upload\",\"objects\":[{\"oid\":\"$READER_OID\",\"size\":4096}]}" \
+  "$LFS/objects/batch")"
+[ "$status" = "403" ]
+check $? "LFS batch upload with a read token: 403 (got $status)"
+[ "$(r2_size "$READER_OID" | cut -d' ' -f1)" = "404" ]
 check $? "nothing stored in R2 for the refused file"
 
 say "-- 6: bytes that do not match the oid are rejected by R2"

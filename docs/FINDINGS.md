@@ -925,3 +925,84 @@ What it means:
   helper again.
 - Artifacts can return transient 503s, which hoard passes through unchanged. Git
   reports them as "unable to access". B2 should retry a clone once before failing.
+
+## B2: integration test
+
+Date: 2026-11-07. Script: `scripts/b2-integration.sh` against the deployed Worker. It
+creates a fresh repo with `scripts/create-repo.sh` (`lfsx-test-b2-<unix time>`), mints a
+15 minute read token, runs the checks, and deletes the repo and its R2 objects. It does
+not use `ARTIFACTS_TOKEN` from `.env`.
+
+Final run (third attempt, redacted):
+
+```
+-- setup: create and seed lfsx-test-b2-1794054307 with scripts/create-repo.sh
+PASS: repo created and seeded
+PASS: read token minted (15 minutes)
+-- 1: clone, add a 50 MB .bin with plain git add (seeded pattern), push
+PASS: clone
+PASS: push (7s)
+PASS: git-lfs tracks big.bin without git lfs track
+PASS: R2 holds big.bin at full size
+PASS: Artifacts holds a pointer (133 bytes)
+-- 2: delete the clone, clone fresh, git lfs pull, compare checksums
+PASS: fresh clone (11s, files downloaded during checkout)
+PASS: git lfs pull
+PASS: checksum matches
+-- 3: push the same content again, confirm no second upload
+PASS: push of identical content
+PASS: no upload to R2 (PUT requests: 0)
+-- 4: download with a bad token fails cleanly
+PASS: bad token: git lfs pull fails (exit 2) and the file stays a pointer
+-- 5: an LFS upload with a read token is refused
+PASS: read token can clone
+PASS: read-token push refused (exit 128)
+    fatal: unable to access '.../lfsx-test-b2-1794054307.git/': The requested URL returned error: 403
+PASS: LFS batch upload with a read token: 403 (got 403)
+PASS: nothing stored in R2 for the refused file
+-- 6: bytes that do not match the oid are rejected by R2
+PASS: mismatched bytes rejected by R2 (400 BadDigest)
+PASS: nothing stored under the claimed oid
+-- 7: token contract check (FINDINGS R5); option A depends on these answers
+PASS: read token, upload-pack: 200
+PASS: read token, receive-pack: 403 (got 403; a 200 here makes option A's write check unsafe)
+PASS: write token, receive-pack: 200
+PASS: unknown token: 401
+== 23 passed, 0 failed
+-- cleanup: deleting test/lfsx-test-b2-1794054307 and its R2 objects
+    repo deleted
+```
+
+Afterwards, an R2 listing of `test/lfsx-test-b2-` returned `<KeyCount>0`, and
+`wrangler artifacts repos list --namespace test` showed only `lfsx-test-seed` and `test`.
+
+The two earlier runs found problems in the test, not in hoard:
+
+1. Step 4 hung for over 10 minutes. A trace with a 60 second limit showed the sequence:
+   batch 401, `git credential fill` (the bad token), batch 401,
+   `git credential reject` (the store file was emptied), then a second
+   `git credential fill` that never returned (`exit status 143` when killed). With no
+   stored credential, git asked the askpass helper, and this shell had inherited
+   `GIT_ASKPASS` pointing at VS Code's helper (`SSH_ASKPASS` at Git for Windows'
+   `git-askpass.exe`). `GIT_TERMINAL_PROMPT=0` only blocks terminal prompts. The script
+   now points both at a helper that exits 1, so git fails fast. A real user with a bad
+   token would simply see a login prompt.
+2. Step 5 expected hoard's LFS route to answer the read token with 403. But git asks
+   `info/refs?service=git-receive-pack` before it runs the LFS pre-push hook, and
+   Artifacts already refuses a read token there:
+   `fatal: unable to access '...': The requested URL returned error: 403`. The script now
+   accepts a refusal at either layer, and checks hoard's batch API refusal directly.
+
+The first run was cut short while step 4 hung. Its cleanup still ran when the task was
+stopped: the repo was gone afterwards and R2 held no objects under its prefix.
+
+What it means:
+
+- Every acceptance criterion in SPEC 9 is now shown against the real B1 handler: a
+  50 MB file round-trips through push, fresh clone and `git lfs pull` with identical
+  checksums; no file bytes pass through the Worker (uploads go to R2, and no PUT for an
+  identical re-push); Artifacts holds pointers only.
+- The GO conditions are covered: read-token uploads are refused at both layers,
+  mismatched bytes are rejected by R2, and the token contract still holds.
+- Unattended test runs on Windows must neutralize inherited askpass helpers, not only
+  set `GIT_TERMINAL_PROMPT=0` and `GCM_INTERACTIVE=never`.
