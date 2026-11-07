@@ -139,3 +139,14 @@ One short entry per non-obvious choice. Newest at the bottom.
   management (B7), fork support (B8), garbage collection design and build (R8, B9).
   Planned only: a custom domain (P1). Not planned: per-person credentials, files over
   5 GiB, the trusted-team shared pool. SPEC open decisions D5 to D9 added.
+- 2026-11-07: CI (B5) is one GitHub Actions job, `.github/workflows/ci.yml`, on every push
+  and pull request: `npm ci`, `npm run check`, `npm test` on Ubuntu 24.04 with Node
+  24.22 (Void 1.6.2 needs `^24.22.0 || >=26.12.0`, so not the local Node 25). Actions are
+  pinned to commit SHAs (`actions/checkout` v7.0.1, `actions/setup-node` v7.1.0, both
+  lightweight tags read with `git ls-remote`). Permissions are `contents: read` and
+  checkout does not keep its token. No secrets: the unit tests mock `fetch`. The live
+  integration test stays manual because it creates a real Artifacts repo. Checked before
+  committing: a fresh clone with no `.env` in a `node:24-bookworm` container passed
+  `npm ci`, `vp check` and 29 of 29 tests. The same clone fails `npm ci` on this
+  Windows machine with Node 25, because `better-sqlite3` (pulled in by Void) has no
+  prebuilt binary there and node-gyp cannot build it.
