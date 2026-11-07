@@ -228,5 +228,55 @@ check $? "write token, receive-pack: 200"
 [ "$(probe git-upload-pack "art_v2_x_not-a-real-token")" = "401" ]
 check $? "unknown token: 401"
 
+say "-- 8: an expired token gets 401 from hoard, and git asks for a new one (B6)"
+SHORT_TOKEN="$(wrangler_json artifacts repos issue-token "$REPO" --namespace "$NAMESPACE" --scope read --ttl 60)"
+[ -n "$SHORT_TOKEN" ]
+check $? "60 second read token minted"
+credentials_for "$SHORT_TOKEN" short
+GIT_LFS_SKIP_SMUDGE=1 clone_as short "$REMOTE" "$WORK/eight"
+check $? "clone with the token before it expires"
+# Wait until a few seconds past the token's ?expires= label.
+LABEL="$(printf '%s' "$SHORT_TOKEN" | sed -n 's/.*?expires=\([0-9]*\)$/\1/p')"
+WAIT=$((LABEL + 3 - $(date +%s)))
+say "    waiting ${WAIT}s for the token to expire"
+[ "$WAIT" -gt 0 ] && sleep "$WAIT"
+# Artifacts itself must refuse it now, or the label is ahead of the real expiry and
+# hoard would turn away a token Artifacts still accepts.
+r="$(probe git-upload-pack "$SHORT_TOKEN")"
+[ "$r" = "403" ]
+check $? "Artifacts refuses the token after its label (got $r)"
+curl -s -o /dev/null -D "$WORK/h8git" -H "Authorization: Bearer $SHORT_TOKEN" \
+  "$REMOTE/info/refs?service=git-upload-pack"
+head -1 "$WORK/h8git" | grep -q " 401" && grep -qi '^www-authenticate: Basic' "$WORK/h8git"
+check $? "hoard Git route: 401 with WWW-Authenticate"
+curl -s -o /dev/null -D "$WORK/h8lfs" -X POST -H "Authorization: Bearer $SHORT_TOKEN" \
+  -H "Content-Type: application/vnd.git-lfs+json" \
+  -d "{\"operation\":\"download\",\"objects\":[{\"oid\":\"$BIG_OID\",\"size\":1}]}" \
+  "$LFS/objects/batch"
+head -1 "$WORK/h8lfs" | grep -q " 401" && grep -qi '^lfs-authenticate: Basic' "$WORK/h8lfs"
+check $? "hoard LFS route: 401 with LFS-Authenticate"
+# A second helper after the store logs what git asks of it. On a 401 git should tell
+# every helper to erase the stored token, and on the next run ask for a new one.
+HELPER_LOG="$WORK/helper8.log"
+: >"$HELPER_LOG"
+g_short() {
+  timeout 300 git -c credential.helper= -c credential.helper="store --file=$WORK/short.credentials" \
+    -c credential.helper="!f() { echo \"\$1\" >>'$HELPER_LOG'; }; f" "$@"
+}
+g_short -C "$WORK/eight" fetch -q >"$WORK/fetch8a.log" 2>&1
+[ $? -ne 0 ] && grep -qx erase "$HELPER_LOG" && ! grep -q . "$WORK/short.credentials"
+check $? "git fetch fails, and git erases the stored token (helper log: $(tr '\n' ' ' <"$HELPER_LOG"))"
+redact <"$WORK/fetch8a.log" | tail -1 | sed 's/^/    /'
+: >"$HELPER_LOG"
+g_short -C "$WORK/eight" fetch -q >"$WORK/fetch8b.log" 2>&1
+grep -qx get "$HELPER_LOG"
+check $? "the next git fetch asks the helper for a new token (helper log: $(tr '\n' ' ' <"$HELPER_LOG"))"
+# git-lfs: put the expired token back and pull the LFS file.
+credentials_for "$SHORT_TOKEN" short
+: >"$HELPER_LOG"
+g_short -C "$WORK/eight" lfs pull >"$WORK/lfs8.log" 2>&1
+[ $? -ne 0 ] && grep -qx erase "$HELPER_LOG" && grep -qx get "$HELPER_LOG"
+check $? "git lfs pull: erases the token and asks for a new one in the same run (helper log: $(tr '\n' ' ' <"$HELPER_LOG"))"
+
 say "== $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

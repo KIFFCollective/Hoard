@@ -4,6 +4,7 @@
 
 import { checkAccountId, isValidNamespace, isValidRepoName } from "../names.ts";
 import { describeAuthorization } from "../redact.ts";
+import { hasExpiredLabel } from "./token-expiry.ts";
 
 // The three Git smart HTTP endpoints. Anything else under /git/ is refused, so the proxy
 // cannot be used to reach other Artifacts paths.
@@ -54,11 +55,43 @@ export function forwardedRequestHeaders(incoming: Headers): Headers {
   return headers;
 }
 
+// The 401 for an expired token. `WWW-Authenticate` is what makes git treat it as a
+// credential problem.
+export function expiredTokenResponse(): Response {
+  return new Response("Token expired. Ask your operator for a new token.\n", {
+    status: 401,
+    headers: {
+      "content-type": "text/plain; charset=utf-8",
+      "www-authenticate": 'Basic realm="hoard"',
+    },
+  });
+}
+
 // Forwards one Git request to Artifacts and returns its response as it came.
 export async function proxyGitRequest(request: Request, accountId: string): Promise<Response> {
   const url = new URL(request.url);
   if (!parseGitPath(url.pathname)) {
     return new Response("Not found\n", { status: 404 });
+  }
+
+  // An expired token gets 401 here, without calling Artifacts, because Artifacts would
+  // answer 403 and git does not ask for a new credential on 403. On 401 git erases the
+  // stored credential, so the next attempt asks for a new one. The label never allows
+  // anything (see token-expiry.ts).
+  const authorization = request.headers.get("authorization");
+  if (hasExpiredLabel(authorization)) {
+    console.log(
+      JSON.stringify({
+        at: "git-proxy",
+        method: request.method,
+        path: url.pathname,
+        query: url.search,
+        auth: await describeAuthorization(authorization),
+        status: 401,
+        reason: "expired token label",
+      }),
+    );
+    return expiredTokenResponse();
   }
 
   const hasBody = request.method !== "GET" && request.method !== "HEAD";

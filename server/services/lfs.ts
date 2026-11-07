@@ -14,6 +14,7 @@ import {
 } from "./presign.ts";
 import { isValidNamespace, isValidOid, isValidRepoName } from "../names.ts";
 import { describeAuthorization } from "../redact.ts";
+import { hasExpiredLabel } from "./token-expiry.ts";
 
 const LFS_CONTENT_TYPE = "application/vnd.git-lfs+json";
 
@@ -143,6 +144,26 @@ function refusal(access: Access): Response | null {
   return lfsJson({ message: "Forbidden" }, 403);
 }
 
+// Access for an LFS call. A token whose expiry label has passed gets "unauthenticated"
+// (401 with LFS-Authenticate) without asking Artifacts, which would answer 403; git-lfs
+// then rejects the stored credential and asks for a new one. The label never allows
+// anything: every other token is still checked by Artifacts (see token-expiry.ts).
+async function checkAccess(
+  settings: LfsSettings,
+  location: RepoLocation,
+  authorization: string | null,
+  scope: Scope,
+): Promise<Access> {
+  if (hasExpiredLabel(authorization)) return "unauthenticated";
+  return checkArtifactsAccess(
+    settings.accountId,
+    location.namespace,
+    location.repo,
+    authorization,
+    scope,
+  );
+}
+
 function storeFor(settings: LfsSettings, location: RepoLocation): ObjectStore {
   const key = (oid: string) => objectKey(location.namespace, location.repo, oid);
   return {
@@ -170,13 +191,7 @@ export async function handleBatch(request: Request, settings: LfsSettings): Prom
 
   const authorization = request.headers.get("authorization");
   const scope: Scope = batch.operation === "upload" ? "write" : "read";
-  const access = await checkArtifactsAccess(
-    settings.accountId,
-    location.namespace,
-    location.repo,
-    authorization,
-    scope,
-  );
+  const access = await checkAccess(settings, location, authorization, scope);
 
   // One line per batch call for `void project logs`. Credentials appear only as a
   // fingerprint.
@@ -212,10 +227,9 @@ export async function handleLocksVerify(
   const location = parseLfsPath(new URL(request.url).pathname, "locks/verify");
   if (location === null) return lfsJson({ message: "Not found" }, 404);
 
-  const access = await checkArtifactsAccess(
-    settings.accountId,
-    location.namespace,
-    location.repo,
+  const access = await checkAccess(
+    settings,
+    location,
     request.headers.get("authorization"),
     "write",
   );
