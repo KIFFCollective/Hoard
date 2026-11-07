@@ -29,6 +29,9 @@ The experience counts as seamless when all of the following hold:
 4. There are no custom clients, only stock `git` and `git-lfs`.
 
 Allowed one-time setup: git-lfs installed and `git lfs install` run once per machine.
+With option A from R5 (per-repo Artifacts tokens), a user with more than one repo also
+needs `git config --global credential.https://<proxy-host>.useHttpPath true` once, so
+the credential helper keeps one token per repo. Flagged in FINDINGS R5.
 
 Accepted gap: a large file whose extension is not in the seeded pattern list is
 committed as a normal blob, and Artifacts rejects it at 32 MiB. Stock git-lfs matches
@@ -121,9 +124,10 @@ Raw evidence lives in `docs/FINDINGS.md`. Sources live in `docs/REFERENCES.md`.
   must be scoped to the proxy URL (`http.<proxy-url>/.extraHeader`), because git-lfs
   otherwise also sends it to the presigned R2 URLs, and R2 rejects those uploads (R4).
   A credential helper avoids the problem and is the recommended setup.
-- The token looks like `art_v2_x_<token>?expires=<unix time>`. The expiry was about a
-  day after minting, so tokens look short lived (unverified, may depend on how the token
-  was minted).
+- The token looks like `art_v2_x_<token>?expires=<unix time>`. Tokens are repo-scoped,
+  `read` or `write`, with a TTL from 60 seconds to 1 year (default 24 hours, which is
+  what the namespace's "initial token" got). The `?expires=` suffix is only a label;
+  Artifacts enforces expiry itself. Expired tokens get 403, not 401 (R5).
 - `POST /git/<ns>/<repo>.git/info/lfs/objects/batch` on the Artifacts host returned a
   bare 404 with an empty `text/plain` body. Artifacts does not serve LFS routes.
 - git-lfs built the LFS URL by appending `/info/lfs` to the Git remote path, and sent
@@ -221,13 +225,13 @@ These add to `AGENTS.md` and TECH_STACK section 2.
 
 ## 8. Open decisions
 
-| #   | Decision                                                                           | Settled by |
-| --- | ---------------------------------------------------------------------------------- | ---------- |
-| D1  | Can a Void route stream Artifacts Git smart HTTP without breaking Git? Yes (R3).   | R3         |
-| D2  | LFS auth: forward and validate the Artifacts token, or mint tokens in the Worker   | R5         |
-| D3  | How a user gets one long-lived credential, given short-lived Artifacts tokens      | R5         |
-| D4  | Can new repos be seeded with `.gitattributes` by forking a template repo?          | R6         |
-| D5  | Garbage collection of unreferenced LFS objects: never delete, or scan reachability | B4         |
+| #   | Decision                                                                                                                                | Settled by |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| D1  | Can a Void route stream Artifacts Git smart HTTP without breaking Git? Yes (R3).                                                        | R3         |
+| D2  | LFS auth: forward and validate the Artifacts token, or mint tokens in the Worker. Decided: forward and validate (option A), 2026-11-07. | R5         |
+| D3  | How a user gets one long-lived credential. R5: tokens can live up to a year, minted by the operator.                                    | R5         |
+| D4  | Can new repos be seeded with `.gitattributes` by forking a template repo?                                                               | R6         |
+| D5  | Garbage collection of unreferenced LFS objects: never delete, or scan reachability                                                      | B4         |
 
 ## 9. Acceptance criteria for the experiment
 

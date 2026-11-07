@@ -3,10 +3,12 @@
 Open work. **[Agent]** items can be done by a coding agent. **[Operator]** items need a
 person (accounts, money, decisions).
 
-## Before R5
+## Open now
 
-- **[Operator] Fresh Artifacts write token** at the start of the R5 session if the
-  current one has expired (it expires about a day after 2026-11-06).
+- **[Operator] Replace the 24 hour initial token** with a long-lived one before the
+  current token expires (about 2026-11-07, late), for example
+  `npx wrangler artifacts repos issue-token test --namespace test --scope write --ttl 2592000`
+  (30 days). Put it in `.env` as `ARTIFACTS_TOKEN`.
 - **[Operator] Remove `R2_TOKEN` from `.env`** if nothing else uses it. Presigning uses
   the S3 key pair; hoard never reads `R2_TOKEN`.
 - **[Operator] Confirm SPEC 7, last principle.** The sentence about third-party code

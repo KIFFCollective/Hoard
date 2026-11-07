@@ -91,3 +91,10 @@ One short entry per non-obvious choice. Newest at the bottom.
   unused `R2_TOKEN` in `.env` is not declared, so it stays out of the Worker.
 - 2026-11-06: Recommended client auth is a credential helper. `http.extraHeader` is only
   supported when scoped to the proxy URL, because unscoped it reaches R2 (R4).
+- 2026-11-07: R5 test tokens are minted with `npx wrangler@4.158.0` run from a temporary
+  folder, so wrangler is not added to the project and does not load the project `.env`.
+  `scripts/r5-tokens.sh` mints short-lived tokens only and never prints them.
+- 2026-11-07: Auth is option A: hoard forwards the Artifacts token and validates LFS
+  calls with one `info/refs` request to Artifacts, accepting only an exact 200. Chosen by
+  the maintainer after the risk review in FINDINGS R5 (observed, not documented, status
+  codes; mitigated by fail-closed checks, content-checked uploads and a contract check).

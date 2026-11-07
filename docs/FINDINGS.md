@@ -8,12 +8,13 @@ response bodies. Redact `Authorization` headers, tokens and `?expires=` suffixes
 
 Everything created for the experiment, so it can be deleted. Prefix `lfsx-test-`.
 
-| Resource     | Kind                                                                                                                                                 | Created    | Removal command                                                                                                |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------- |
-| `hoard`      | Worker on `hoard.<subdomain>.workers.dev`, with secrets `ACCOUNT_ID`, `R2_LFS_BUCKET`, `R2_ACCESS_KEY`, `R2_SECRET_ACCESS_KEY`; R3 and R4 spike code | 2026-11-06 | `npx void project delete` (check the docs first). Not prefixed `lfsx-test-`, because it is the project Worker. |
-| `test/test`  | Artifacts repo (namespace `test`, repo `test`), holds R3 and R4 test commits                                                                         | 2026-11-06 | TODO: record command. Name predates the `lfsx-test-` prefix rule.                                              |
-| `lfsx-test`  | R2 bucket (created by the maintainer), holds R4 objects under `test/test/<oid>`, about 210 MB                                                        | 2026-11-06 | Empty it, then `npx wrangler r2 bucket delete lfsx-test` (check first).                                        |
-| R2 API token | S3 key pair with access to `lfsx-test` only (403 on other buckets), in `.env` and as Worker secrets                                                  | 2026-11-06 | Revoke in the dashboard (R2, Manage API tokens), then remove the Worker secrets.                               |
+| Resource       | Kind                                                                                                                                                                          | Created    | Removal command                                                                                                |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------- |
+| `hoard`        | Worker on `hoard.<subdomain>.workers.dev`, with secrets `ACCOUNT_ID`, `R2_LFS_BUCKET`, `R2_ACCESS_KEY`, `R2_SECRET_ACCESS_KEY`; R3 and R4 spike code                          | 2026-11-06 | `npx void project delete` (check the docs first). Not prefixed `lfsx-test-`, because it is the project Worker. |
+| `test/test`    | Artifacts repo (namespace `test`, repo `test`), holds R3 and R4 test commits                                                                                                  | 2026-11-06 | TODO: record command. Name predates the `lfsx-test-` prefix rule.                                              |
+| `lfsx-test`    | R2 bucket (created by the maintainer), holds R4 objects under `test/test/<oid>`, about 210 MB                                                                                 | 2026-11-06 | Empty it, then `npx wrangler r2 bucket delete lfsx-test` (check first).                                        |
+| R2 API token   | S3 key pair with access to `lfsx-test` only (403 on other buckets), in `.env` and as Worker secrets                                                                           | 2026-11-06 | Revoke in the dashboard (R2, Manage API tokens), then remove the Worker secrets.                               |
+| R5 test tokens | Four Artifacts tokens for `test/test` minted by `scripts/r5-tokens.sh`: read 60 s, read 600 s, write 600 s, read 2 days (expires 2026-11-09). Values never printed or stored. | 2026-11-07 | They expire on their own. To revoke earlier: dashboard (Artifacts, repo, tokens).                              |
 
 ## Wrong assumptions
 
@@ -378,3 +379,190 @@ What it means:
 
 Writes in this milestone: 2 objects of 100 MB and several of 1 KiB in `lfsx-test` (one
 local run, one deployed run), and about 8 commits of pointers to `test/test`.
+
+## R5: authentication
+
+Date: 2026-11-07. Sources: Artifacts docs (Workers binding, REST API, Authentication,
+Repositories; read 2026-11-07) and `scripts/r5-tokens.sh` against `test/test`. Tokens
+were minted with `npx wrangler@4.158.0 artifacts repos issue-token` (wrangler not added
+to the project).
+
+### What the docs say
+
+- Artifacts tokens are repo-scoped, with scope `read` (clone, fetch, pull) or `write`
+  (also push). A token for one repo does not work on another repo in the same namespace.
+- Tokens can be minted from the Workers binding (`repo.createToken(scope, ttl)`), the
+  REST API (`POST /artifacts/namespaces/:ns/tokens`, needs a Cloudflare API token with
+  Artifacts Edit), the dashboard, and `wrangler artifacts repos issue-token`.
+- REST TTL: minimum 60 seconds, maximum 31,536,000 (1 year), default 86,400 (24 hours).
+  The default explains the maintainer's 24 hour "initial token".
+- The binding also has `listTokens()` (id, scope, state, dates; never the plaintext) and
+  `revokeToken(tokenOrId)`. There is no call that validates a token. Void's docs do not
+  mention an Artifacts binding.
+
+### Probe results (redacted)
+
+```
+read, ttl 172800:    expires_at 2026-11-09T08:06:19.140Z
+read, ttl 31536001 (one second over the documented maximum):
+  ttl must be between 60 and 31536000 seconds [code: 10103]
+
+GET info/refs?service=...                    upload-pack      receive-pack
+no Authorization header                      401              401
+garbage bearer                               401              401
+write token (bearer)                         200              200
+write token (basic, token as password)       200              200
+read token (bearer)                          200              403
+read token (basic)                           200              403
+write token, expiry edited +1 day            200              200
+write token, expiry suffix removed           200              200
+write token on another repo name             403              403
+maintainer's initial token (bearer)          200              200
+POST git-receive-pack with read token:       403
+read token, 75 s after a 60 s ttl            403              403
+timing, 10 receive-pack checks: min 123 ms, median 138 ms, max 440 ms
+```
+
+`credential.useHttpPath=true` with one stored credential for
+`https://<proxy>/git/test/test.git` (deployed proxy, LFS push):
+
+```
+trace git-lfs: HTTP: 401
+trace git-lfs: creds: git credential fill ("https", "hoard.<subdomain>.workers.dev", "git/test/test.git")
+trace git-lfs: Filled credentials for https://hoard.<subdomain>.workers.dev/git/test/test.git
+trace git-lfs: HTTP: 200
+push exit 0
+```
+
+What it means:
+
+- A Worker can validate an Artifacts token with one Git request to Artifacts:
+  `info/refs?service=git-upload-pack` answers "may this token read this repo" and
+  `info/refs?service=git-receive-pack` answers "may it push". 200 means yes, 403 means
+  wrong scope, wrong repo or expired, 401 means missing or unknown. It costs one
+  subrequest of about 140 ms.
+- Artifacts enforces expiry on its own side. The `?expires=` suffix is only a label:
+  editing or removing it changes nothing, and an expired token is refused anyway.
+- An expired token gets 403, not 401. git only asks the credential helper again on 401,
+  so after expiry users see a plain "403" failure and must replace the stored token by
+  hand. This affects Git and LFS alike, with or without hoard.
+- Tokens can live up to a year, so a long-lived per-repo credential is possible without
+  hoard minting anything. The operator mints it in the dashboard or with wrangler.
+- Per-repo tokens on one host need `credential.useHttpPath=true` for the hoard host when
+  a user works with more than one repo. git-lfs strips `/info/lfs` and asks the helper
+  for the same path as git, so one stored credential per repo covers Git and LFS.
+- Not tested: revocation (wrangler has no revoke command; the binding and REST API do).
+  Expected to behave like expiry, since validation is done by Artifacts.
+
+### Options
+
+Option A: forward the user's Artifacts token, and validate it for LFS calls.
+
+- Git routes: unchanged. Artifacts already checks the token.
+- LFS batch: before signing URLs, the Worker sends the caller's `Authorization` to
+  Artifacts' `info/refs` for the same repo (receive-pack for upload, upload-pack for
+  download) and only continues on 200. 401 is passed back as 401 with
+  `LFS-Authenticate`; 403 as 403.
+- One credential per repo, minted by the operator with a TTL of up to a year. Artifacts
+  stays the single source of truth for scope, repo, expiry and revocation.
+- No storage, no new secrets, no Artifacts binding. About 30 lines of code.
+- Costs: one subrequest of about 140 ms per batch call (one or two per push or pull),
+  counted against the Artifacts limit of 2,000 Git requests per 10 seconds per repo.
+- Risk: it relies on Git endpoint status codes as an authorization check, which is
+  observed behavior, not a documented contract.
+
+Option B: hoard issues its own tokens and mints Artifacts tokens behind the scenes.
+
+- hoard stores its own tokens (hashed in KV or D1) with a user to repo mapping, issues
+  them through an admin route, and for each request swaps the caller's hoard token for
+  an Artifacts token minted with the binding (`createToken`) and cached until it nears
+  expiry.
+- One credential per user across all their repos, lifetimes and 401-on-expiry fully
+  under hoard's control.
+- Costs: storage, an admin flow, token swapping in the passthrough, an Artifacts binding
+  that Void does not document (untested config pass-through), and a few hundred lines of
+  code. The Worker can mint write tokens for every repo in the namespace, so a bug or
+  leak in hoard exposes all repos.
+- It reimplements part of what Artifacts already does (scopes, expiry, revocation) and
+  makes hoard the source of truth instead.
+
+### Recommendation: Option A
+
+Option A keeps hoard stateless and leaves every authorization decision to Artifacts. It
+meets "one credential" per repo, and the year-long TTL removes the 24 hour problem.
+
+Flagged tradeoff (simplicity versus correctness and experience):
+
+- A is simple and exactly as correct as Artifacts itself, but it depends on observed
+  status codes rather than a documented validation API, adds about 140 ms per LFS batch
+  call, and gives users one credential per repo plus a one-time `useHttpPath` setting
+  when they use several repos. Expired tokens fail with 403 instead of prompting.
+- B gives one credential per user and nicer expiry handling, but it is much more code,
+  needs state and an undocumented binding config, and concentrates write access to every
+  repo in hoard.
+- A middle step, if the 140 ms matters later: cache a successful check for a short time
+  (for example 60 seconds) keyed by a hash of the token and repo. Not recommended for
+  the first version, because it delays revocation by that window.
+
+### Risk of relying on observed status codes (option A)
+
+hoard only needs a decision for LFS batch calls. Git traffic goes to Artifacts, which
+checks the token itself. What option A relies on, by source:
+
+| Piece                                                                       | Source                         |
+| --------------------------------------------------------------------------- | ------------------------------ |
+| Tokens are repo-scoped; `read` allows clone and fetch, `write` also push    | Artifacts docs                 |
+| Tokens expire and can be revoked                                            | Artifacts docs                 |
+| `info/refs?service=...` is the first request of every clone and push        | Git smart HTTP protocol        |
+| A missing or unknown token gets 401                                         | HTTP and Git convention        |
+| Write scope is enforced at `info/refs?service=git-receive-pack` (read: 403) | Observed in R5, not documented |
+| Wrong repo and expired tokens get 403                                       | Observed in R5, not documented |
+
+The documented promise is "a read token cannot push". The undocumented detail is where
+Artifacts enforces it: at the first `info/refs` request (observed), or only at the
+later `POST git-receive-pack`. The Git protocol allows either.
+
+What could go wrong:
+
+1. Artifacts changes the status codes (for example 404 for a wrong repo). If hoard
+   accepts only an exact 200, this causes refusals: a visible outage, no exposure.
+2. Artifacts moves the write check to the push POST. A read token would then get 200 on
+   the receive-pack check, and hoard would sign upload URLs for a reader. The reader
+   still cannot push commits (Artifacts refuses the POST), but could upload junk to R2
+   (storage cost) and, more seriously, overwrite an existing object with different
+   bytes under the same oid, because a plain presigned PUT does not check the content.
+   The overwrite gap exists for write-token holders today under either option.
+3. A garbage token suddenly gets 200. That would be an Artifacts security bug that also
+   breaks Git itself, not a hoard-specific risk.
+
+Mitigations (added to roadmap B1 and B2):
+
+1. Fail closed: only an exact 200 counts as allowed.
+2. Content-checked uploads: sign `x-amz-checksum-sha256` (the oid as base64) into each
+   presigned PUT and return it in the upload action's `header`, so R2 rejects bytes that
+   do not match the oid. Combined with the existence check (no upload action for objects
+   already stored), this closes the overwrite risk for both options. Not yet tested:
+   whether git-lfs sends action headers on the PUT and R2 enforces the checksum on a
+   presigned URL.
+3. Contract check: `scripts/r5-tokens.sh` asserts the observed codes (read token gets
+   403 on receive-pack). Run it in the B2 integration test and after Artifacts changes,
+   so a behavior change is caught early.
+4. One file: put the check in a single function, for example
+   `checkArtifactsAccess(token, repo, "read" | "write")`, with a comment that it relies on
+   observed behavior (TECH_STACK code style rule for undocumented internals). A future
+   documented API, or option B, then replaces one file.
+5. Ask Cloudflare to document the Git status codes or add a validate method (draft in
+   `docs/ISSUES.md`).
+
+Option B does not remove this class of risk. It swaps it for an undocumented binding
+config through Void, and Git traffic depends on Artifacts' token handling either way.
+It does remove the reliance on these status codes for LFS calls.
+
+With fail-closed handling and content-checked uploads, the worst realistic outcome of a
+behavior change under option A is refusal, not exposure. The remaining exposure is junk
+uploads by a read-token holder.
+
+### Decision
+
+2026-11-07: the maintainer accepted option A, with the mitigations above (SPEC D2 and
+D3).
