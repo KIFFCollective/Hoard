@@ -4,7 +4,7 @@
 # pattern existed stays a normal Git file, and Artifacts rejects normal files over
 # 32 MiB.
 #
-# DRAFT pattern list (2026-11-07), to be reviewed by the maintainer.
+# Default pattern list, approved by the maintainer 2026-11-07. Operators may edit it.
 
 # Archives and disk images
 *.zip filter=lfs diff=lfs merge=lfs -text

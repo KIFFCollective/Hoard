@@ -1,0 +1,259 @@
+# hoard
+
+hoard lets you keep large files in Git repos hosted on
+[Cloudflare Artifacts](https://developers.cloudflare.com/artifacts/), using only the
+standard `git` and `git-lfs` clients. It is a Cloudflare Worker that sits in front of
+Artifacts. Git traffic passes through to Artifacts unchanged, and Git LFS traffic is
+answered by hoard, which stores the file contents in R2.
+
+```
+git clone https://<hoard-host>/git/<namespace>/cheese.git
+cd cheese
+cp ~/renders/wheel.psd .
+git add wheel.psd
+git commit -m "add the wheel"
+git push
+```
+
+There is no `git lfs track` and no `.lfsconfig` in this flow. Each new repo is created
+with a `.gitattributes` that already lists common large file types, so git-lfs picks
+them up on `git add`. Users have one URL and one credential per repo.
+
+Status: version 0.0.0, built and tested as an experiment (see `docs/FINDINGS.md`).
+Artifacts itself is in open beta, so do not keep data in hoard that exists nowhere
+else.
+
+## How it works
+
+```
+git / git-lfs client
+        |
+        v
+   hoard Worker (one hostname)
+        |
+        |-- .../info/lfs/objects/batch  -> checks the caller's token with Artifacts,
+        |                                  answers with presigned R2 URLs
+        |-- .../info/lfs/locks/verify   -> "no locks"
+        |
+        `-- info/refs, git-upload-pack,
+            git-receive-pack            -> streamed unchanged to Artifacts
+
+client PUT and GET of LFS file contents go straight to R2 using the presigned URLs.
+File contents never pass through the Worker.
+```
+
+- Git history, including the small LFS pointer files, lives in Artifacts.
+- LFS file contents live in R2 under `<namespace>/<repo>/<oid>`, so each repo's files
+  are separate.
+- hoard stores no credentials. To decide whether a caller may read or write a repo's
+  LFS files, it sends the caller's own Artifacts token to Artifacts and asks whether
+  that token could clone (for downloads) or push (for uploads).
+- Every upload URL has the file's SHA-256 signed into it, so R2 only accepts bytes that
+  match the file's LFS name. A file that is already stored is never offered for upload
+  again.
+
+## Requirements
+
+- A Cloudflare account on the [Workers Paid plan](https://developers.cloudflare.com/workers/platform/pricing/),
+  which Artifacts requires.
+- An R2 bucket for LFS files, and an R2 API token (S3 access key ID and secret) with
+  Object Read and Write on that bucket only.
+- Node.js and npm (tested with Node 25.9.0) to build and deploy.
+- For users: `git` and `git-lfs` (tested with git 2.53.0 and git-lfs 3.7.1), with
+  `git lfs install` run once per machine.
+- For operators creating repos: `wrangler` logged in with Artifacts write access. The
+  scripts run it through `npx`, so it does not need to be installed.
+
+## Deploy hoard
+
+1. Install dependencies.
+
+   ```
+   npm install
+   ```
+
+2. Connect the project to your Cloudflare account. This signs you in through the
+   browser and saves the account in `void.config.ts`.
+
+   ```
+   npx void connect --platform cloudflare
+   ```
+
+3. Set the four Worker secrets. Each command asks for the value with hidden input.
+
+   ```
+   npx void secret put ACCOUNT_ID            # your Cloudflare account ID
+   npx void secret put R2_LFS_BUCKET         # the R2 bucket name
+   npx void secret put R2_ACCESS_KEY         # R2 API token: access key ID
+   npx void secret put R2_SECRET_ACCESS_KEY  # R2 API token: secret access key
+   ```
+
+4. Deploy.
+
+   ```
+   npx void deploy
+   ```
+
+   hoard is then served at `https://hoard.<your-subdomain>.workers.dev`.
+   `void.config.ts` sets `cloudflare.workers_dev: true`. Without it the workers.dev URL
+   stays off and every request gets Cloudflare error 1042.
+
+For local development, put the same four values in a `.env` file at the project root
+(it is gitignored) and run `npm run dev`.
+
+## Create a repo (operators)
+
+Use `scripts/create-repo.sh` for every new repo. It creates the Artifacts repo, mints a
+write token for it, and pushes a first commit containing `seed/gitattributes` as the
+repo's `.gitattributes`.
+
+```
+TOKEN_FILE=~/private/cheese.token \
+PROXY=https://hoard.<your-subdomain>.workers.dev \
+NAMESPACE=<namespace> \
+bash scripts/create-repo.sh cheese
+```
+
+- `TOKEN_FILE` is where the new token is written. It is never printed, and the script
+  refuses to overwrite an existing file. On Windows the file is readable by other local
+  users, so keep it in a private folder.
+- `TTL` sets the token lifetime in seconds. The default is 2,592,000 (30 days) and the
+  maximum is 31,536,000 (one year).
+- `NAMESPACE` defaults to `ARTIFACTS_NAMESPACE` from `.env`. Namespace names are 2 to 63
+  characters; namespace and repo names start with a letter or digit and may contain
+  letters, digits, `.`, `_` and `-`. hoard limits repo names to 100 characters.
+- The script prints the hoard remote URL. Give the user that URL and the token over a
+  safe channel. The token is their credential for both Git and LFS.
+
+### The seeded patterns
+
+`seed/gitattributes` sends these file types to LFS: `.zip`, `.7z`, `.gz`, `.tar`,
+`.iso`, `.bin`, `.exe`, `.dll`, `.psd`, `.blend`, `.fbx`, `.wav`, `.mp4` and `.mov`.
+Edit the file before creating repos to change the default. In an existing repo, edit
+its `.gitattributes` and commit the change.
+
+A pattern must be in `.gitattributes` before a file of that type is committed. A file
+committed earlier stays a normal Git file and counts against the Artifacts limits
+below. `git lfs migrate import --include="*.ext"` can convert such files, but it
+rewrites history.
+
+## Use a hoard repo (users)
+
+1. Run `git lfs install` once per machine, if you have not already.
+2. Clone the URL you were given. When git asks, enter any username and paste the token
+   as the password. Your credential helper stores it, and both Git and LFS use it from
+   then on.
+
+   ```
+   git clone https://<hoard-host>/git/<namespace>/cheese.git
+   ```
+
+3. Work as usual: `git add`, `git commit`, `git push`, `git pull`. Files matching the
+   repo's `.gitattributes` patterns go to LFS automatically.
+
+If you use more than one repo on the same hoard host, tell your credential helper to
+keep one token per repo. Run this once:
+
+```
+git config --global credential.https://<hoard-host>.useHttpPath true
+```
+
+### Passing the token as a header instead
+
+If you prefer `http.extraHeader` over a credential helper, scope it to the hoard URL:
+
+```
+git -c "http.https://<hoard-host>/.extraHeader=Authorization: Bearer <token>" clone https://<hoard-host>/git/<namespace>/cheese.git
+```
+
+Do not use an unscoped `-c http.extraHeader=...`. git-lfs would also send the header to
+R2, which then rejects every upload with `400 InvalidRequest: Missing x-amz-content-sha256`,
+and the token would reach R2.
+
+### Starting from an existing local repo
+
+A repo created by `create-repo.sh` already has a first commit. If you started with
+`git init` and push to it, git answers `rejected (fetch first)`. Either:
+
+- copy `seed/gitattributes` into your project as `.gitattributes` before your first
+  commit, add the hoard remote, then run `git pull --allow-unrelated-histories` once
+  and push; or
+- clone the hoard repo first and move your files into it.
+
+### When your token expires
+
+An expired token gets `403`, and git does not ask for a new one. Ask your operator for a
+new token, remove the stored one (for example
+`printf 'protocol=https\nhost=<hoard-host>\n\n' | git credential reject`), and run your
+command again to enter the new token.
+
+## Errors you may see
+
+| Message                                                                                                                   | Meaning                                                                                     | What to do                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `artifacts_git_receive_pack_object_too_large: a pushed object is ... the per-object limit is 33,554,432 bytes (32.0 MiB)` | A normal Git file is over 32 MiB.                                                           | Add its pattern to `.gitattributes`, then remove the file from the pushed commits and commit it again so it goes to LFS. |
+| `remote unpack failed: zlib member compressed data exceeds maximum`                                                       | An already-compressed file (zip, video) just under 32 MiB is still too large for Artifacts. | Same as above.                                                                                                           |
+| `artifacts_git_receive_pack_request_too_large: this push sent ... the per-push limit is 67,108,864 bytes (64.0 MiB)`      | One push sends more than 64 MiB of Git data.                                                | Push in smaller steps, older commits first. LFS files do not count toward this.                                          |
+| `The requested URL returned error: 403`                                                                                   | The token is expired, read-only, or for another repo.                                       | See "When your token expires".                                                                                           |
+| `The requested URL returned error: 503`                                                                                   | Artifacts had a temporary problem.                                                          | Try again.                                                                                                               |
+
+## Limits
+
+- LFS files: up to 5 GiB each. The stock git-lfs client uploads each file in one
+  request, and that is R2's single-upload limit.
+- Normal Git files: up to 32 MiB each (a little less for already-compressed files), and
+  64 MiB of Git data per push. Artifacts enforces these.
+- Repo size in Artifacts: 1 GB for repos created on or after 2026-09-29. LFS file
+  contents are in R2 and do not count.
+- LFS files are separate per repo. A repo created by forking in Artifacts does not see
+  its parent's LFS files, so LFS downloads in a fork fail.
+- No LFS file locking. `git lfs lock` is not supported.
+- Nothing is deleted from R2. LFS has no server-side garbage collection, so R2 storage
+  only grows.
+
+## Costs
+
+Prices as read on 2026-11-07. Check the current pricing pages before relying on them.
+
+- Workers Paid: $5 per month.
+- Artifacts: 10,000 operations and 1 GB-month per month included, then $0.15 per 1,000
+  operations and $0.50 per GB-month. Billing starts 2026-11-12.
+- R2: 10 GB-month of storage free per month, then $0.015 per GB-month. Downloads
+  (egress) are free.
+
+As a rough example, a team with 50 GB of LFS files that downloads 200 GB a month and
+makes 20,000 Git operations pays about $7 per month. The full comparison with GitHub
+LFS and a standalone LFS server is in `docs/FINDINGS.md`, section G1.
+
+## Security notes
+
+- Logs show credentials only as their scheme and a short SHA-256 fingerprint, never the
+  token.
+- The access check relies on how Artifacts currently answers Git requests for each kind
+  of token. That behavior is observed, not documented. hoard allows a request only on
+  an exact `200` from Artifacts and refuses on anything else, so a change can cause
+  refusals but not grant access. `scripts/b2-integration.sh` includes a check for this
+  behavior; run it after Artifacts changes.
+
+## Development
+
+```
+npm run check   # format, lint and type check (vp check)
+npm test        # unit tests (no network)
+npm run dev     # local Worker on vp dev
+```
+
+Manual end-to-end scripts in `scripts/` use real `git` and `git-lfs` and are never run
+in CI. The main one is the integration test, which creates and deletes its own repo:
+
+```
+PROXY=https://hoard.<your-subdomain>.workers.dev bash scripts/b2-integration.sh
+```
+
+Project documents are in `docs/`: `SPEC.md` (design), `roadmap/v1.md` (milestones),
+`FINDINGS.md` (research and test evidence), `DECISIONS.md`, `TODO.md`, `ISSUES.md` and
+`REFERENCES.md`. Coding agents start with `AGENTS.md`.
+
+## License
+
+Not chosen yet.

@@ -126,3 +126,5 @@ One short entry per non-obvious choice. Newest at the bottom.
 - 2026-11-07: R2 existence checks use a signed HEAD through aws4fetch (one Class B
   operation per object in a batch), not an R2 binding, so hoard keeps one R2 access path.
   An R2 error other than 404 fails the batch with 503 instead of guessing.
+- 2026-11-07: The maintainer approved the seed pattern list in `seed/gitattributes` as
+  the default. Operators edit it before creating repos.
