@@ -17,3 +17,51 @@ None filed. Candidates to watch:
   default in `toNativeCloudflareConfig`), while the build uses 2026-11-01 from
   `worker.compatibility_date` in `void.config.ts`. Probably cosmetic, but confusing.
   Seen 2026-11-06; not yet filed.
+- Cloudflare Artifacts: no documented way to validate a repo token. Draft below.
+
+## Draft: document Git status codes for Artifacts tokens, or add a token check
+
+- **Goes to:** Cloudflare Artifacts (beta feedback form, or the Cloudflare Community
+  Artifacts category)
+- **Status:** not filed
+- **Seen:** 2026-11-07, Artifacts open beta
+
+**Title:** Artifacts: document how Git routes answer for each token state, or add a
+way to validate a repo token
+
+**Body:**
+
+We run a Worker in front of an Artifacts repo that serves Git LFS from R2 on the same
+hostname. The Worker must decide whether a caller may read or write LFS objects for a
+repo, and the natural credential is the caller's Artifacts repo token.
+
+There is no documented way to check a token. The Workers binding has `createToken`,
+`listTokens` (metadata only) and `revokeToken(tokenOrId)`; the REST API has the same.
+
+What works today is a Git request: `GET <remote>/info/refs?service=git-upload-pack`
+for read access and `?service=git-receive-pack` for write access. We observed:
+
+| Token                        | upload-pack | receive-pack |
+| ---------------------------- | ----------- | ------------ |
+| none or unknown              | 401         | 401          |
+| valid write token            | 200         | 200          |
+| valid read token             | 200         | 403          |
+| write token for another repo | 403         | 403          |
+| expired token                | 403         | 403          |
+
+These codes are not documented, so we cannot rely on them staying the same. In
+particular, if the write check moved from `info/refs` to the `git-receive-pack` POST,
+a read token would pass our write check.
+
+Requests, any one of which would solve it:
+
+1. Document the status codes above as stable behavior, including that write scope is
+   enforced at `info/refs?service=git-receive-pack`.
+2. Add a check to the binding, for example
+   `repo.verifyToken(token): Promise<{ valid, scope, expiresAt } | null>`.
+   `revokeToken` already accepts a plaintext token, so the lookup exists.
+3. Return 401 instead of 403 for expired tokens, so Git asks the credential helper for a
+   new one instead of failing.
+
+Environment: git 2.53.0, git-lfs 3.7.1, Artifacts open beta, tokens minted with
+`wrangler artifacts repos issue-token` (wrangler 4.158.0).
