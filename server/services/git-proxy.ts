@@ -1,6 +1,6 @@
 // The passthrough: forwards Git smart HTTP requests to Cloudflare Artifacts and streams
 // the response back unchanged. hoard does not read or rewrite Git traffic.
-// Spike code for roadmap milestone R3 (docs/roadmap/v1.md).
+// Proven in R3 (docs/FINDINGS.md); production code since B1.
 
 import { checkAccountId, isValidNamespace, isValidRepoName } from "../names.ts";
 import { describeAuthorization } from "../redact.ts";

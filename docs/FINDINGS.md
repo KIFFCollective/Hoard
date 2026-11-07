@@ -15,6 +15,7 @@ Everything created for the experiment, so it can be deleted. Prefix `lfsx-test-`
 | `lfsx-test`      | R2 bucket (created by the maintainer), holds R4 and R6 objects under `test/<repo>/<oid>`, about 216 MB                                                                        | 2026-11-06 | Empty it, then `npx wrangler r2 bucket delete lfsx-test` (check first).                                        |
 | `lfsx-test-seed` | Artifacts repo (namespace `test`) created by `scripts/create-repo.sh` in R6: seed commit plus two LFS pointers                                                                | 2026-11-07 | `npx wrangler artifacts repos delete lfsx-test-seed --namespace test`                                          |
 | R6 token         | Write token for `lfsx-test-seed`, 2 days (expires 2026-11-09), in a scratchpad file outside the repo, never printed                                                           | 2026-11-07 | Expires on its own; the scratchpad is temporary.                                                               |
+| B1 token         | Read token for `test/test`, 10 minutes, minted by `scripts/b1-checks.sh`, never printed                                                                                       | 2026-11-07 | Expired on its own.                                                                                            |
 | R2 API token     | S3 key pair with access to `lfsx-test` only (403 on other buckets), in `.env` and as Worker secrets                                                                           | 2026-11-06 | Revoke in the dashboard (R2, Manage API tokens), then remove the Worker secrets.                               |
 | R5 test tokens   | Four Artifacts tokens for `test/test` minted by `scripts/r5-tokens.sh`: read 60 s, read 600 s, write 600 s, read 2 days (expires 2026-11-09). Values never printed or stored. | 2026-11-07 | They expire on their own. To revoke earlier: dashboard (Artifacts, repo, tokens).                              |
 
@@ -859,4 +860,68 @@ cleanup DELETE                                       204
 What it means: with the checksum signed into the URL, R2 stores only bytes whose SHA-256
 matches the oid. A client cannot drop the header or swap in another hash. This closes the
 overwrite risk from R5 for presigned uploads. Still to confirm in the deployed B1 run:
-git-lfs sends the action `header` on its PUT.
+git-lfs sends the action `header` on its PUT. (Confirmed below.)
+
+## B1: LFS handler, deployed
+
+Date: 2026-11-07. Code: `server/services/lfs.ts`, `server/services/artifacts-access.ts`,
+`server/services/presign.ts`, routes for `objects/batch` and `locks/verify`. Checks:
+`scripts/r4-smoke.sh` (BIG_MB=20) and `scripts/b1-checks.sh` against the deployed Worker.
+
+git-lfs sends the checksum header. The R4 smoke push used upload URLs signed with
+`X-Amz-SignedHeaders=host%3Bx-amz-checksum-sha256`, and both PUTs succeeded. A signed
+header that the client did not send would have failed with 403 (B1 verify above), so
+git-lfs applies the action `header` to its PUT.
+
+```
+-- T2: push a 1 KiB and a 20 MB LFS file
+      1 > PUT /lfsx-test/test/test/6600fd16...?...&X-Amz-SignedHeaders=host%3Bx-amz-checksum-sha256&... HTTP/1.1
+PASS: LFS push of both files
+PASS: r4-small-1794041474.bin stored in R2
+PASS: r4-big-1794041474.bin stored in R2
+PASS: unscoped header mode fails as expected (R2 rejects the extra Authorization header)
+PASS: LFS push with URL-scoped header
+```
+
+T4 (fresh clone and `git lfs pull`) failed in that run because the clone got a 503:
+`fatal: unable to access '.../test/test.git/': The requested URL returned error: 503`.
+The Worker logged the request as `ok`, so the 503 came from Artifacts and was passed
+through. No LFS call was made. Rerun right after:
+
+```
+clone ok (attempt 1)
+lfs pull exit 0
+trace git-lfs: HTTP: POST .../info/lfs/objects/batch
+trace git-lfs: HTTP: 401
+trace git-lfs: HTTP: POST .../info/lfs/objects/batch
+trace git-lfs: HTTP: 200
+trace git-lfs: HTTP: GET https://<account>.r2.cloudflarestorage.com/lfsx-test/test/test/6e3711ee...
+r4-big-1794041474.bin: real content, 20971520 bytes, sha256 6e3711eec11e… name oid 6e3711eec11e
+r4-small-1794041474.bin: real content, 1024 bytes, sha256 6600fd16fe96… name oid 6600fd16fe96
+```
+
+Handler checks (`scripts/b1-checks.sh`, one 10 minute read token minted and not printed):
+
+```
+PASS: no credentials: 401 with LFS-Authenticate (401) {"message":"Credentials needed"}
+      LFS-Authenticate header present
+PASS: garbage token: 401 (401) {"message":"Credentials needed"}
+PASS: read token uploading: 403 (403) {"message":"Forbidden"}
+PASS: upload of a stored object: no actions (dedupe) (200) {..."objects":[{"oid":"6600fd16...","size":1024,"authenticated":true}]
+PASS: upload of a new object: checksum header in the action (200)
+PASS: read token downloading: download action (200)
+PASS: download of a missing object: per-object 404 (200)
+PASS: download with the wrong size: per-object 422 (200)
+PASS: locks/verify with a write token: no locks (200) {"ours":[],"theirs":[]}
+PASS: locks/verify with a read token: 403 (403) {"message":"Forbidden"}
+== 10 passed, 0 failed
+```
+
+What it means:
+
+- The GO conditions for B1 are met: one fail-closed access check, content-checked
+  uploads (R2 enforces the oid, and git-lfs sends the header), and dedupe.
+- A read token cannot upload, and an unknown token gets 401 so git asks its credential
+  helper again.
+- Artifacts can return transient 503s, which hoard passes through unchanged. Git
+  reports them as "unable to access". B2 should retry a clone once before failing.

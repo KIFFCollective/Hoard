@@ -112,3 +112,17 @@ One short entry per non-obvious choice. Newest at the bottom.
   leading dot, so it does not apply to this repo). The pattern list is a draft.
 - 2026-11-07: G1 passed. The maintainer gave an explicit GO for Phase 2 (B1 to B3),
   scoped to small teams with operator-managed repos, on the conditions in FINDINGS G1.
+- 2026-11-07: No LFS `verify` action or route. R2 enforces the SHA-256 signed into each
+  presigned PUT, which is stronger than a size check, and a verify action would need the
+  caller's credential echoed in the batch response (`authenticated: true` stops git-lfs
+  from sending credentials on action requests). Flagged tradeoff: one less confirmation
+  step in exchange for no credential echo and less code.
+- 2026-11-07: An Artifacts 401 on the access check becomes a hoard 401 with
+  `LFS-Authenticate`, so git asks its credential helper again. Every other non-200
+  answer, and any network error, becomes 403.
+- 2026-11-07: `locks/verify` answers `{"ours":[],"theirs":[]}` to callers with write
+  access, so git-lfs never warns about locking. hoard still has no locking (SPEC 2), so
+  lock creation requests get 404.
+- 2026-11-07: R2 existence checks use a signed HEAD through aws4fetch (one Class B
+  operation per object in a batch), not an R2 binding, so hoard keeps one R2 access path.
+  An R2 error other than 404 fails the batch with 503 instead of guessing.
