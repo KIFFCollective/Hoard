@@ -15,10 +15,6 @@ deploys and new resources.
   only (and nothing else), when B7 starts. It becomes a Worker secret. FINDINGS R7 has
   the tradeoff against the binding.
 
-- **[Operator] Check the first CI run** in the GitHub Actions tab (`main` was pushed
-  2026-11-07; the repo is private, so the agent could not see the result). The workflow
-  was checked locally in a `node:24-bookworm` container. Remove this item once it passes.
-
 ## Maintenance
 
 - **[Agent] Recheck Artifacts operations against the first invoice** (after the first

@@ -178,3 +178,5 @@ One short entry per non-obvious choice. Newest at the bottom.
   namespace and carries no secret; the REST API fits hoard's per-URL namespaces better.
   Revisit when Void supports the binding (docs/ISSUES.md). Not done: patching Void, or
   bypassing it with a direct wrangler deploy.
+- 2026-11-07: The first GitHub Actions run of the CI workflow passed on GitHub (confirmed
+  by the maintainer), so B5's CI is checked on the real runner, not only in a container.
