@@ -5,13 +5,13 @@ person (accounts, money, decisions).
 
 ## Open now
 
-Nothing blocking. B5 (CI and cost check) is done. Work continues with
-`docs/roadmap/v2.md` at B6 (expired-token handling). Each v2 milestone lists what it
-needs; ask before deploys and new resources.
+Nothing blocking. B5 (CI and cost check) and B6 (expired-token handling, deployed
+2026-11-07) are done. Work continues with `docs/roadmap/v2.md` at R7 (Artifacts binding
+spike). Each v2 milestone lists what it needs; ask before deploys and new resources.
 
-- **[Operator] Push `main` to GitHub** so the new CI workflow (`.github/workflows/ci.yml`)
-  runs for the first time, and check that it passes in the Actions tab. It was checked
-  locally in a `node:24-bookworm` container, never on GitHub itself.
+- **[Operator] Check the first CI run** in the GitHub Actions tab (`main` was pushed
+  2026-11-07; the repo is private, so the agent could not see the result). The workflow
+  was checked locally in a `node:24-bookworm` container. Remove this item once it passes.
 
 ## Maintenance
 

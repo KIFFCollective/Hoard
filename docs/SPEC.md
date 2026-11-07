@@ -7,8 +7,8 @@ ordinary git commands and never see the split.
 Status: v1 released as `v0.1.0` (2026-11-07). Phase 1 research passed the go/no-go gate
 G1 (`docs/FINDINGS.md`, G1), scoped to small teams with operator-managed repos and the
 conditions listed there. v2 is under way in `docs/roadmap/v2.md`: CI and the cost check
-are done (B5); next are expired-token handling, admin routes for repo management, fork
-support and garbage collection.
+(B5) and expired-token handling (B6) are done; next are the Artifacts binding spike,
+admin routes for repo management, fork support and garbage collection.
 
 ## 1. Goal
 
@@ -136,7 +136,8 @@ Raw evidence lives in `docs/FINDINGS.md`. Sources live in `docs/REFERENCES.md`.
 - The token looks like `art_v2_x_<token>?expires=<unix time>`. Tokens are repo-scoped,
   `read` or `write`, with a TTL from 60 seconds to 1 year (default 24 hours, which is
   what the namespace's "initial token" got). The `?expires=` suffix is only a label;
-  Artifacts enforces expiry itself. Expired tokens get 403, not 401 (R5).
+  Artifacts enforces expiry itself. Expired tokens get 403, not 401 (R5). hoard
+  answers a token with a past label 401 itself, so git asks for a new one (B6).
 - `POST /git/<ns>/<repo>.git/info/lfs/objects/batch` on the Artifacts host returned a
   bare 404 with an empty `text/plain` body. Artifacts does not serve LFS routes.
 - git-lfs built the LFS URL by appending `/info/lfs` to the Git remote path, and sent
@@ -212,6 +213,9 @@ none exists.
   the R2 URLs.
 - Answer a missing `Authorization` header with 401 and `LFS-Authenticate: Basic`, so
   git-lfs runs its credential helper and retries (R3).
+- Answer a token whose `?expires=` label is in the past with 401 (`LFS-Authenticate` on
+  LFS routes, `WWW-Authenticate` on Git routes) without calling Artifacts (B6). The label
+  only chooses 401 over 403; it never allows a request.
 - Respond with content type `application/vnd.git-lfs+json`.
 
 ## 7. Working principles (for coding agents)

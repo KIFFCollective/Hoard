@@ -158,3 +158,14 @@ One short entry per non-obvious choice. Newest at the bottom.
 - 2026-11-07: Artifacts usage is read with `scripts/b5-usage.sh`, a read-only GraphQL
   query of `artifactsEventsAdaptiveGroups` that uses wrangler's login token
   (`wrangler auth token`, never printed). No extra Cloudflare API token is created.
+- 2026-11-07: Expired tokens (B6). A token whose `?expires=` label is at or before the
+  current time gets 401 without a call to Artifacts: `WWW-Authenticate: Basic
+  realm="hoard"` on Git routes, the existing `LFS-Authenticate` 401 on LFS routes. The
+  label is read from `Bearer <token>` or from the password in `Basic`. It is only a hint
+  for choosing 401 over 403 and never allows a request; tokens with no label or a future
+  label go to Artifacts as before. The check lives in the callers (`git-proxy.ts`,
+  `lfs.ts`), in `server/services/token-expiry.ts`, not in `artifacts-access.ts`, so that
+  file stays replaceable on its own if Artifacts ships a documented token check. Flagged
+  tradeoff: a token whose label was edited into the past is refused with 401 even if
+  Artifacts would accept it; only the token's holder can do that, so it only hurts
+  themselves. Deployed with the maintainer's go; 31 of 31 integration checks passed.

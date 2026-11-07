@@ -9,17 +9,18 @@ HTTP status codes and response bodies. Redact `Authorization` headers, tokens an
 
 Everything created for the experiment, so it can be deleted. Prefix `lfsx-test-`.
 
-| Resource         | Kind                                                                                                                                                                               | Created    | Removal command                                                                                                |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------- |
-| `hoard`          | Worker on `hoard.<subdomain>.workers.dev`, with secrets `ACCOUNT_ID`, `R2_LFS_BUCKET`, `R2_ACCESS_KEY`, `R2_SECRET_ACCESS_KEY`; R3 and R4 spike code                               | 2026-11-06 | `npx void project delete` (check the docs first). Not prefixed `lfsx-test-`, because it is the project Worker. |
-| `test/test`      | Artifacts repo (namespace `test`, repo `test`), holds R2 to R5 test data, about 100 MiB                                                                                            | 2026-11-06 | TODO: record command. Name predates the `lfsx-test-` prefix rule.                                              |
-| `lfsx-test`      | R2 bucket (created by the maintainer), holds R4 and R6 objects under `test/<repo>/<oid>`, about 216 MB                                                                             | 2026-11-06 | Empty it, then `npx wrangler r2 bucket delete lfsx-test` (check first).                                        |
-| `lfsx-test-seed` | Artifacts repo (namespace `test`) created by `scripts/create-repo.sh` in R6: seed commit plus two LFS pointers                                                                     | 2026-11-07 | `npx wrangler artifacts repos delete lfsx-test-seed --namespace test`                                          |
-| R6 token         | Write token for `lfsx-test-seed`, 2 days (expires 2026-11-09), in a scratchpad file outside the repo, never printed                                                                | 2026-11-07 | Expires on its own; the scratchpad is temporary.                                                               |
-| B1 token         | Read token for `test/test`, 10 minutes, minted by `scripts/b1-checks.sh`, never printed                                                                                            | 2026-11-07 | Expired on its own.                                                                                            |
-| R2 API token     | S3 key pair with access to `lfsx-test` only (403 on other buckets), in `.env` and as Worker secrets                                                                                | 2026-11-06 | Revoke in the dashboard (R2, Manage API tokens), then remove the Worker secrets.                               |
-| B5 probe token   | Read token for `test/lfsx-test-seed`, 10 minutes, minted by `scripts/b5-probe.sh`, never printed or stored. The B2 run's repo `lfsx-test-b2-1794058898` was deleted by its script. | 2026-11-07 | Expires on its own.                                                                                            |
-| R5 test tokens   | Four Artifacts tokens for `test/test` minted by `scripts/r5-tokens.sh`: read 60 s, read 600 s, write 600 s, read 2 days (expires 2026-11-09). Values never printed or stored.      | 2026-11-07 | They expire on their own. To revoke earlier: dashboard (Artifacts, repo, tokens).                              |
+| Resource         | Kind                                                                                                                                                                                                                                   | Created    | Removal command                                                                                                |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------- |
+| `hoard`          | Worker on `hoard.<subdomain>.workers.dev`, with secrets `ACCOUNT_ID`, `R2_LFS_BUCKET`, `R2_ACCESS_KEY`, `R2_SECRET_ACCESS_KEY`; R3 and R4 spike code                                                                                   | 2026-11-06 | `npx void project delete` (check the docs first). Not prefixed `lfsx-test-`, because it is the project Worker. |
+| `test/test`      | Artifacts repo (namespace `test`, repo `test`), holds R2 to R5 test data, about 100 MiB                                                                                                                                                | 2026-11-06 | TODO: record command. Name predates the `lfsx-test-` prefix rule.                                              |
+| `lfsx-test`      | R2 bucket (created by the maintainer), holds R4 and R6 objects under `test/<repo>/<oid>`, about 216 MB                                                                                                                                 | 2026-11-06 | Empty it, then `npx wrangler r2 bucket delete lfsx-test` (check first).                                        |
+| `lfsx-test-seed` | Artifacts repo (namespace `test`) created by `scripts/create-repo.sh` in R6: seed commit plus two LFS pointers                                                                                                                         | 2026-11-07 | `npx wrangler artifacts repos delete lfsx-test-seed --namespace test`                                          |
+| R6 token         | Write token for `lfsx-test-seed`, 2 days (expires 2026-11-09), in a scratchpad file outside the repo, never printed                                                                                                                    | 2026-11-07 | Expires on its own; the scratchpad is temporary.                                                               |
+| B1 token         | Read token for `test/test`, 10 minutes, minted by `scripts/b1-checks.sh`, never printed                                                                                                                                                | 2026-11-07 | Expired on its own.                                                                                            |
+| R2 API token     | S3 key pair with access to `lfsx-test` only (403 on other buckets), in `.env` and as Worker secrets                                                                                                                                    | 2026-11-06 | Revoke in the dashboard (R2, Manage API tokens), then remove the Worker secrets.                               |
+| B5 probe token   | Read token for `test/lfsx-test-seed`, 10 minutes, minted by `scripts/b5-probe.sh`, never printed or stored. The B2 run's repo `lfsx-test-b2-1794058898` was deleted by its script.                                                     | 2026-11-07 | Expires on its own.                                                                                            |
+| B6 test tokens   | Per B2 run: write (1 hour), read (15 minutes) and read (60 seconds) for its `lfsx-test-b2-*` repo, never printed. Repos `lfsx-test-b2-1794059991` (local run) and `lfsx-test-b2-1794061138` (deployed run) were deleted by the script. | 2026-11-07 | Expire on their own.                                                                                           |
+| R5 test tokens   | Four Artifacts tokens for `test/test` minted by `scripts/r5-tokens.sh`: read 60 s, read 600 s, write 600 s, read 2 days (expires 2026-11-09). Values never printed or stored.                                                          | 2026-11-07 | They expire on their own. To revoke earlier: dashboard (Artifacts, repo, tokens).                              |
 
 ## Wrong assumptions
 
@@ -1092,3 +1093,42 @@ requests (401, 403) never produced an error event.
   after the first billed month (TODO).
 - D8 is settled: no cache of successful checks. It would save nothing and would delay
   revocation and expiry by the cache window.
+
+## B6: expired-token handling
+
+Date: 2026-11-07. git 2.53.0.windows.1, git-lfs 3.7.1. Evidence from step 8 of
+`scripts/b2-integration.sh`, run against local `vp dev` (31 of 31 passed) and then the
+deployed Worker after `npm run deploy` (31 of 31 passed). Deployed run, step 8, redacted:
+
+```
+-- 8: an expired token gets 401 from hoard, and git asks for a new one (B6)
+PASS: 60 second read token minted
+PASS: clone with the token before it expires
+    waiting 60s for the token to expire
+PASS: Artifacts refuses the token after its label (got 403)
+PASS: hoard Git route: 401 with WWW-Authenticate
+PASS: hoard LFS route: 401 with LFS-Authenticate
+PASS: git fetch fails, and git erases the stored token (helper log: erase )
+    fatal: Authentication failed for 'https://hoard.<subdomain>.workers.dev/git/test/lfsx-test-b2-1794061138.git/'
+PASS: the next git fetch asks the helper for a new token (helper log: get )
+PASS: git lfs pull: erases the token and asks for a new one in the same run (helper log: erase get )
+```
+
+The helper log comes from a second credential helper placed after `store`, which only
+records the action git sends it (`get`, `store`, `erase`).
+
+What it means:
+
+- The label matches Artifacts' real expiry closely: 3 seconds after the label, Artifacts
+  itself refuses the token (403). So hoard's 401 does not turn away a token Artifacts
+  would still accept, at least not by more than those few seconds.
+- git and git-lfs react differently to the 401, and neither matches the roadmap's
+  wording ("git then rejects the stored credential and asks for a new one") exactly:
+  - git: the command fails once with `Authentication failed` and git tells every helper
+    to erase the stored token. The next git command asks for a new one. git does not
+    ask again within the same command, because it had already used a credential.
+  - git-lfs: erases the token and asks for a new one within the same command.
+- Either way the user no longer has to remove the stored token by hand, which was the
+  goal. With the old 403, nothing was erased.
+- Tokens without the label (stripped when pasted) keep the old behavior: 403 from
+  Artifacts after expiry. Covered by unit tests, documented in the README.

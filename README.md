@@ -182,10 +182,17 @@ A repo created by `create-repo.sh` already has a first commit. If you started wi
 
 ### When your token expires
 
-An expired token gets `403`, and git does not ask for a new one. Ask your operator for a
-new token, remove the stored one (for example
-`printf 'protocol=https\nhost=<hoard-host>\n\n' | git credential reject`), and run your
-command again to enter the new token.
+hoard answers an expired token with `401`, so git removes it from your credential
+helper. The command that hits the expired token fails once with
+`fatal: Authentication failed`; ask your operator for a new token and run the command
+again, and git asks you for it. LFS commands (such as `git lfs pull`) ask for the new
+token straight away.
+
+hoard knows a token has expired from the `?expires=<unix time>` part at its end, so keep
+that part when you paste a token. A token without it still works, but once it expires
+git reports `403` instead, and you have to remove it yourself (for example
+`printf 'protocol=https\nhost=<hoard-host>\n\n' | git credential reject`) before git
+asks for a new one.
 
 ## Errors you may see
 
@@ -194,7 +201,8 @@ command again to enter the new token.
 | `artifacts_git_receive_pack_object_too_large: a pushed object is ... the per-object limit is 33,554,432 bytes (32.0 MiB)` | A normal Git file is over 32 MiB.                                                           | Add its pattern to `.gitattributes`, then remove the file from the pushed commits and commit it again so it goes to LFS. |
 | `remote unpack failed: zlib member compressed data exceeds maximum`                                                       | An already-compressed file (zip, video) just under 32 MiB is still too large for Artifacts. | Same as above.                                                                                                           |
 | `artifacts_git_receive_pack_request_too_large: this push sent ... the per-push limit is 67,108,864 bytes (64.0 MiB)`      | One push sends more than 64 MiB of Git data.                                                | Push in smaller steps, older commits first. LFS files do not count toward this.                                          |
-| `The requested URL returned error: 403`                                                                                   | The token is expired, read-only, or for another repo.                                       | See "When your token expires".                                                                                           |
+| `Authentication failed`                                                                                                   | The token has expired (or is unknown). git has removed it from your helper.                 | Get a new token from your operator and run the command again. See "When your token expires".                             |
+| `The requested URL returned error: 403`                                                                                   | The token is read-only, for another repo, or expired without its `?expires=` part.          | See "When your token expires".                                                                                           |
 | `The requested URL returned error: 503`                                                                                   | Artifacts had a temporary problem.                                                          | Try again.                                                                                                               |
 
 ## Limits
