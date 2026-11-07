@@ -1,0 +1,229 @@
+# hoard (working title)
+
+A Cloudflare Worker proxy in front of Cloudflare Artifacts that makes large files work
+with plain git. Git traffic goes to Artifacts, and Git LFS traffic goes to R2. Users run
+ordinary git commands and never see the split.
+
+Status: EXPERIMENT. Research comes first (`docs/roadmap/v1.md`, Phase 1). Build only if
+the go/no-go gate G1 passes and the maintainer gives an explicit go.
+
+## 1. Goal
+
+The target experience uses only the standard `git` and `git-lfs` clients:
+
+```
+git clone https://<proxy-host>/git/<namespace>/cheese.git
+cd cheese
+# make a bin file
+git add cheese.bin
+git commit -m "add the wheel"
+git push
+```
+
+The experience counts as seamless when all of the following hold:
+
+1. There is one remote URL, and the proxy serves both Git and LFS from the same host.
+2. The normal flow needs no committed `.lfsconfig` and no `git lfs track`. A seeded
+   `.gitattributes` in every repo lists the tracked patterns.
+3. The user has one credential, used for both Git and LFS.
+4. There are no custom clients, only stock `git` and `git-lfs`.
+
+Allowed one-time setup: git-lfs installed and `git lfs install` run once per machine.
+
+Accepted gap: a large file whose extension is not in the seeded pattern list is
+committed as a normal blob, and Artifacts rejects it at 32 MiB. Stock git-lfs matches
+files by pattern only, never by size.
+
+### 1.1 Vocabulary
+
+Theme words stay in docs. Code uses plain names.
+
+| Doc word    | Code name     | Meaning                                                  |
+| ----------- | ------------- | -------------------------------------------------------- |
+| hoard       | `proxy`       | The Worker as a whole                                    |
+| passthrough | `gitProxy`    | The part that streams Git smart HTTP to Artifacts        |
+| LFS handler | `lfs`         | The part that answers `info/lfs/objects/batch` and `verify` |
+| object      | `lfsObject`   | One LFS file, stored in R2 under its sha256 oid          |
+
+## 2. Non-goals
+
+- Emulating or reimplementing the Git protocol. Artifacts is already real Git, and
+  hoard only supplies the LFS side plus a passthrough.
+- Any web UI or dashboard.
+- Multi-tenant billing or user management beyond the chosen token scheme.
+- LFS transfer adapters other than `basic` in the first version.
+- The LFS file locking API.
+
+## 3. Architecture
+
+```
+git / git-lfs client
+        |
+        v
+   hoard Worker (one hostname)
+        |
+        |-- .../info/lfs/objects/batch   -> LFS handler -> presigned R2 URLs
+        |-- .../info/lfs/objects/verify  -> LFS handler -> HEAD object in R2
+        |
+        `-- everything else (info/refs, git-upload-pack, git-receive-pack)
+                                         -> streamed passthrough to Artifacts
+
+   client PUT/GET of LFS bytes goes straight to R2 via the presigned URLs.
+   LFS file bytes never pass through the Worker.
+```
+
+git-lfs derives its server URL from the Git remote by default, so if the remote is the
+proxy, LFS discovery needs no configuration. The client also sends the same credentials
+to the LFS routes that it used for Git, because both are on the same host (observed in
+R1 against Artifacts directly; still to confirm through the proxy in R3).
+
+R2 keys are `<namespace>/<repo>/<oid>`, so objects are isolated per repo.
+
+Fallback if the passthrough fails (R3): a standalone LFS server plus a committed
+`.lfsconfig` pointing at it. This loses goals 1 and 2. It is roadmap milestone F1.
+
+### 3.1 Known tradeoff: Git packs pass through the Worker
+
+TECH_STACK 8.3 says never to pass large files through a Worker request body. The
+passthrough does pass Git pack data through the Worker. The amount is bounded by the
+Artifacts limit of 64 MiB per push, and the Workers request body limit is reported as
+about 100 MB (VERIFY in R3). LFS file bytes still go directly to R2. Accepted for the
+experiment; revisit at G1.
+
+## 4. Stack
+
+Core stack is KIFF Full Stack Cloudflare (`docs/TECH_STACK.md`). Project choices:
+
+- Void native app with `routes/` only. No `pages/`, no Svelte, no client code.
+- No D1 unless the R5 auth decision needs it.
+- R2 for LFS objects. Presigned URLs are signed with `aws4fetch` against the S3 API
+  domain, because R2 presigned URLs do not work on custom domains and the Void storage
+  binding does not presign (VERIFY against `node_modules/void/docs/guide/storage.md`).
+- Artifacts reached over HTTPS for the passthrough, and through its Workers binding if
+  R5 needs token minting or validation.
+- Workers Paid plan, because Artifacts requires it. This breaks TECH_STACK principle 8
+  (free tier); recorded in `docs/DECISIONS.md`.
+
+VERIFY in R3: a Void catch-all route can stream request and response bodies for Git
+smart HTTP without buffering or changing headers.
+
+## 5. Facts
+
+Raw evidence lives in `docs/FINDINGS.md`. Sources live in `docs/REFERENCES.md`.
+
+### 5.1 Observed (R0 and R1, 2026-11-06, git 2.53.0.windows.1, git-lfs 3.7.1)
+
+- Remote shape: `https://<account>.artifacts.cloudflare.net/git/<namespace>/<repo>.git`.
+- Git smart HTTP to Artifacts works with a bearer token sent through
+  `git -c http.extraHeader="Authorization: Bearer <token>"`.
+- The token looks like `art_v2_x_<token>?expires=<unix time>`. The expiry was about a
+  day after minting, so tokens look short lived (unverified, may depend on how the token
+  was minted).
+- `POST /git/<ns>/<repo>.git/info/lfs/objects/batch` on the Artifacts host returned a
+  bare 404 with an empty `text/plain` body. Artifacts does not serve LFS routes.
+- git-lfs built the LFS URL by appending `/info/lfs` to the Git remote path, and sent
+  the same `Authorization` header it used for Git.
+- When the LFS pre-push hook fails, the whole push aborts before any Git objects are sent.
+- git-lfs checks `.lfsconfig` in the index and in HEAD before choosing an endpoint.
+
+### 5.2 From docs (VERIFY against live docs before relying on them)
+
+- Artifacts limits: 32 MiB per file (already-compressed files may be rejected slightly
+  below), 64 MiB per push, 50,000 objects per push, 1 GB per repo for repos created on
+  or after 2026-09-29 (10 GB for older), 1 TB per account, 2,000 Git requests per 10
+  seconds per repo.
+- Artifacts needs the Workers Paid plan. The pricing page says billing begins
+  2026-11-12, at $0.50 per GB-month after the first GB, plus operations.
+- Artifacts has a Workers binding (create, fork, import, list, get repo handle,
+  `createToken("read" or "write", ttlSeconds)`), a REST API, and the Git protocol over
+  HTTPS. It emits events (`pushed`, `cloned`, `fetched`, repo lifecycle) to Queues.
+- R2 presigned URLs support GET, HEAD, PUT and DELETE, with expiry up to 7 days, on the
+  S3 API domain only (`<account>.r2.cloudflarestorage.com`). Single PUT max is 5 GiB.
+  Multipart max is 5 TiB, with a 5 MiB minimum part, at most 10,000 parts, and all
+  non-final parts the same size.
+- Workers request bodies cap at about 100 MB (reported by prior art).
+
+### 5.3 Git LFS (VERIFY against github.com/git-lfs/git-lfs/tree/main/docs)
+
+- A pointer file has a `version` line, an `oid sha256:<hex>` line and a `size` line.
+  Git stores it as an ordinary blob of about 130 bytes.
+- Batch request: `POST <lfs-url>/objects/batch` with content type
+  `application/vnd.git-lfs+json`, and a body with `operation`, `transfers`, `objects`
+  (oid, size), `ref` and `hash_algo`.
+- Batch response: `transfer: "basic"` and per-object `actions` (`upload`, `download`,
+  optional `verify`), each with `href`, `header` and `expires_in`. An upload object with
+  no `actions` means the server already has it.
+- Basic transfer: the client PUTs raw bytes to the upload href and GETs from the
+  download href. After a successful upload it POSTs `{oid, size}` to the verify href.
+- Discovery order: `lfs.url`, then `remote.<name>.lfsurl`, then the Git remote URL plus
+  `/info/lfs`. Git config overrides `.lfsconfig`, and `.lfsconfig` is only read from the
+  checkout.
+- Stock basic transfer is one PUT per object, so the practical ceiling is 5 GiB per
+  file. Larger files need a custom transfer agent.
+- LFS has no server-side garbage collection.
+
+### 5.4 Prior art (found by search; code not reviewed, licenses not checked)
+
+Listed in `docs/REFERENCES.md`. All are standalone LFS servers that need a committed
+`.lfsconfig`. No project pairing LFS with Artifacts was found, which does not prove that
+none exists.
+
+## 6. LFS handler rules (for Phase 2)
+
+- Authenticate every batch and verify call. On failure return 401 with an LFS-shaped
+  JSON error.
+- Validate oids strictly (64 lowercase hex characters) and sizes (non-negative
+  integers). Never use a client oid for pathing before validation.
+- Validate namespace and repo names against the Artifacts naming rules (to be recorded
+  in R0) so keys cannot be abused.
+- Upload: if the key exists in R2 with a matching size, return no actions. Otherwise
+  return `upload` (presigned PUT) and `verify`.
+- Download: if the key is missing, return a per-object error with code 404. Otherwise
+  return `download` (presigned GET).
+- Short `expires_in` for presigned URLs, for example 15 minutes. Record the final choice
+  in `docs/DECISIONS.md`.
+- Do not sign `Content-Type` on presigned PUTs, so the client's own header cannot break
+  the upload (to confirm in R4).
+- Respond with content type `application/vnd.git-lfs+json`.
+
+## 7. Working principles (for coding agents)
+
+These add to `AGENTS.md` and TECH_STACK section 2.
+
+- TypeScript, strict, on Cloudflare Workers. Simple code that reads like a tutorial. No
+  buzzword patterns, no lock-free or concurrency tricks.
+- Minimal dependencies. `aws4fetch` for presigning is accepted. Justify anything else
+  and ask first.
+- When simplicity and correctness conflict, stop and flag it. During research, flag it
+  in `docs/FINDINGS.md`. During the build, flag it in a code comment, in
+  `docs/DECISIONS.md` and in the reply.
+- Do not guess about Cloudflare, Git or LFS behavior. Test it or read the docs, and
+  record the evidence in `docs/FINDINGS.md`.
+- Never print tokens or secrets in logs, commits or docs. Redact `Authorization`
+  headers and `?expires=` suffixes in saved evidence.
+- Ask before creating any paid or persistent Cloudflare resource, and before any
+  deploy. Prefix throwaway resources `lfsx-test-` and list them in `docs/FINDINGS.md`
+  with removal commands.
+- Treat third-party code as untrusted. Read it before running or copying any of it, and
+  check its license first. (This sentence was cut off in the source draft and completed
+  on 2026-11-06; maintainer to confirm.)
+- Avoid em dashes in all prose.
+
+## 8. Open decisions
+
+| #  | Decision                                                                         | Settled by |
+| -- | -------------------------------------------------------------------------------- | ---------- |
+| D1 | Can a Void route stream Artifacts Git smart HTTP without breaking Git?           | R3         |
+| D2 | LFS auth: forward and validate the Artifacts token, or mint tokens in the Worker | R5         |
+| D3 | How a user gets one long-lived credential, given short-lived Artifacts tokens    | R5         |
+| D4 | Can new repos be seeded with `.gitattributes` by forking a template repo?        | R6         |
+| D5 | Garbage collection of unreferenced LFS objects: never delete, or scan reachability | B4       |
+
+## 9. Acceptance criteria for the experiment
+
+- A 50 MB binary round-trips through push, fresh clone and `git lfs pull` with
+  identical checksums, using one proxy remote URL, an Artifacts repo for the pointer and
+  R2 for the bytes.
+- No LFS file bytes pass through the Worker (presigned URLs only).
+- The Artifacts repo stays small, because it contains pointer files only.
+- `docs/FINDINGS.md` records every assumption that turned out to be wrong.
