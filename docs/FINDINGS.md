@@ -8,16 +8,21 @@ response bodies. Redact `Authorization` headers, tokens and `?expires=` suffixes
 
 Everything created for the experiment, so it can be deleted. Prefix `lfsx-test-`.
 
-| Resource    | Kind                                                                               | Created    | Removal command                                                                                                |
-| ----------- | ---------------------------------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------- |
-| `hoard`     | Worker on `hoard.<subdomain>.workers.dev`, with secret `ACCOUNT_ID`, R3 spike code | 2026-11-06 | `npx void project delete` (check the docs first). Not prefixed `lfsx-test-`, because it is the project Worker. |
-| `test/test` | Artifacts repo (namespace `test`, repo `test`), holds R3 test commits              | 2026-11-06 | TODO: record command. Name predates the `lfsx-test-` prefix rule.                                              |
+| Resource     | Kind                                                                                                                                                 | Created    | Removal command                                                                                                |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------- |
+| `hoard`      | Worker on `hoard.<subdomain>.workers.dev`, with secrets `ACCOUNT_ID`, `R2_LFS_BUCKET`, `R2_ACCESS_KEY`, `R2_SECRET_ACCESS_KEY`; R3 and R4 spike code | 2026-11-06 | `npx void project delete` (check the docs first). Not prefixed `lfsx-test-`, because it is the project Worker. |
+| `test/test`  | Artifacts repo (namespace `test`, repo `test`), holds R3 and R4 test commits                                                                         | 2026-11-06 | TODO: record command. Name predates the `lfsx-test-` prefix rule.                                              |
+| `lfsx-test`  | R2 bucket (created by the maintainer), holds R4 objects under `test/test/<oid>`, about 210 MB                                                        | 2026-11-06 | Empty it, then `npx wrangler r2 bucket delete lfsx-test` (check first).                                        |
+| R2 API token | S3 key pair with access to `lfsx-test` only (403 on other buckets), in `.env` and as Worker secrets                                                  | 2026-11-06 | Revoke in the dashboard (R2, Manage API tokens), then remove the Worker secrets.                               |
 
 ## Wrong assumptions
 
 Assumptions from the spec that turned out to be wrong. Required by SPEC 9.
 
-- None yet.
+- SPEC 5.1 and R0 described `http.extraHeader` as the way to pass the Artifacts token.
+  It works for Git and for the LFS batch call, but git-lfs also sends the header to the
+  presigned R2 URLs, and R2 rejects those uploads (R4, T5). The header must be scoped to
+  the proxy URL (`http.<proxy-url>/.extraHeader`), or a credential helper used instead.
 
 ## R0: Artifacts baseline
 
@@ -35,7 +40,12 @@ Git push and pull against the repo work with the token as a bearer header:
 git -c http.extraHeader="Authorization: Bearer $ARTIFACTS_TOKEN" push
 ```
 
-Not yet recorded: how the token was minted, and the naming rules.
+Token origin (from the maintainer, 2026-11-06): the token is the "initial token" that
+Artifacts issued when the namespace was created. No TTL was chosen; it lasts about a
+day. So the default lifetime of a namespace's first token is about 24 hours. Whether
+tokens minted later (binding `createToken`, REST API) can live longer is an R5 question.
+
+Not yet recorded: the naming rules.
 
 ### R0 addendum: auth modes (2026-11-06, read-only `git ls-remote` against `test/test`)
 
@@ -263,3 +273,108 @@ What it means:
 Writes to `test/test` in this run: about 9 more commits, including three 20 MiB random
 files (about 60 MiB) and two small text files for the gzip test. The repo now holds
 roughly 65 MiB of test data.
+
+## R4: R2 presigned URLs with the LFS client
+
+Date: 2026-11-06 (UTC 2026-11-07). Client: git 2.53.0.windows.1, git-lfs 3.7.1. Code:
+`server/services/presign.ts` (aws4fetch 1.0.20), the batch stub in
+`server/services/lfs-stub.ts` now returning presigned URLs, `server/names.ts`. Script:
+`scripts/r4-smoke.sh`. Bucket: `lfsx-test`, keys under `<namespace>/<repo>/<oid>`.
+Presigned URLs expire after 900 seconds and sign only the `host` header.
+
+Result: works end to end, locally and on the deployed Worker. A 100 MB file
+round-trips with matching checksums, and no file bytes pass through the Worker.
+
+Deployed run (redacted, abridged). T2, push of a 1 KiB and a 100 MB LFS file with a
+credential helper:
+
+```
+push took 11s
+      1 > Authorization: Basic <redacted>
+      1 > Content-Length: 104857600
+      2 > Content-Type: application/octet-stream
+      2 > Host: <account>.r2.cloudflarestorage.com
+      3 > Host: hoard.<subdomain>.workers.dev
+      1 > PUT /lfsx-test/test/test/1dc7f21c...?X-Amz-Expires=900&X-Amz-Date=20261107T074601Z&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=<cred>&X-Amz-SignedHeaders=host&X-Amz-Signature=<sig> HTTP/1.1
+PASS: LFS push of both files
+```
+
+T3, objects checked in R2 with a signed HEAD:
+
+```
+r4-small-1794037560.bin: status=200 size=1024 (expected size=1024)
+r4-big-1794037560.bin: status=200 size=104857600 (expected size=104857600)
+```
+
+T4, fresh clone with `GIT_LFS_SKIP_SMUDGE=1`, then `git lfs pull -I <both files>`:
+
+```
+lfs pull took 9s
+      1 trace git-lfs: HTTP: GET https://<account>.r2.cloudflarestorage.com/lfsx-test/test/test/1dc7f21c...
+PASS: git lfs pull
+PASS: r4-small-1794037560.bin checksum matches after download
+PASS: r4-big-1794037560.bin checksum matches after download
+```
+
+Worker request log for the whole deployed run (`void project logs`):
+
+```
+     14 GET /git/test/test.git/info/refs
+      2 POST /git/test/test.git/git-receive-pack        (604 and 767 bytes)
+     11 POST /git/test/test.git/git-upload-pack
+      3 POST /git/test/test.git/info/lfs/locks/verify
+     14 POST /git/test/test.git/info/lfs/objects/batch
+any request to R2 or any PUT through the Worker: 0
+```
+
+T5, unscoped `http.extraHeader="Authorization: Bearer <token>"`: git-lfs sent the header
+on every PUT to R2 (19 `Authorization: Bearer` lines in the trace), R2 answered `400`
+eight times, and the push failed. Reproduced by hand against a fresh presigned URL:
+
+```
+PUT <presigned url> with "Authorization: Bearer not-the-real-token"
+<Error><Code>InvalidRequest</Code><Message>Missing x-amz-content-sha256</Message></Error>
+status=400
+same URL without the header: status=200
+```
+
+T6, the same header scoped to the proxy (`http.https://hoard.<subdomain>.workers.dev/.extraHeader`):
+
+```
+      1 > POST /git/test/test.git/info/lfs/objects/batch HTTP/1.1
+      1 > Authorization: Bearer <redacted>
+      1 > PUT /lfsx-test/test/test/c3659242...?<presign> HTTP/1.1
+      1 > Host: <account>.r2.cloudflarestorage.com
+      1 < HTTP/1.1 200 OK
+PASS: LFS push with URL-scoped header
+```
+
+What it means:
+
+- Presigned PUT and GET work with the stock git-lfs basic transfer. The client sends
+  `Content-Type: application/octet-stream` on the PUT. Because only `host` is signed,
+  that header cannot break the signature.
+- File bytes go straight between the client and R2. The Worker only signs URLs: the 100
+  MB upload and download took about 10 seconds each and never appeared in the Worker
+  log. So the Workers 100 MB body limit does not apply to LFS files.
+- With a credential helper or userinfo in the URL, git-lfs sends credentials only to
+  the proxy, and `authenticated: true` in the batch response keeps it from asking for
+  credentials for R2.
+- Unscoped `http.extraHeader` breaks uploads and also sends the Artifacts token to R2.
+  Users who prefer a header must scope it to the proxy URL. The README (B3) must say so.
+- R2 rejects a presigned request that also carries an `Authorization` header, with a
+  misleading message (`Missing x-amz-content-sha256`), because it treats the header as
+  header-based S3 signing.
+- When an upload action fails, git-lfs asks the batch route again before each retry, so
+  a failing upload produced 8 batch calls (seen in the T5 log). Fresh presigned URLs per
+  retry are fine; the 900 second expiry is not a problem for retries.
+- Per-file ceiling: R2 allows 5 GiB in one PUT (SPEC 5.2), and basic transfer uses one
+  PUT per object. The stock client offers only `basic`, `ssh` and `lfs-standalone-file`
+  transfers (R1 batch request), so there is no multipart option without a custom
+  transfer agent. 5 GiB was not uploaded.
+- Void's storage guide does not mention presigned URLs, so `aws4fetch` is needed for
+  presigning (SPEC 4 VERIFY item settled).
+- Every LFS push still calls `locks/verify` first and gets the proxy's 404 (as in R3).
+
+Writes in this milestone: 2 objects of 100 MB and several of 1 KiB in `lfsx-test` (one
+local run, one deployed run), and about 8 commits of pointers to `test/test`.

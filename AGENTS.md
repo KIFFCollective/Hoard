@@ -18,6 +18,8 @@ The project is in Phase 1 (research). If the maintainer says "get started on R3"
 - `docs/REFERENCES.md`: docs and sources behind the spec.
 - `docs/ISSUES.md`: upstream bugs being tracked.
 - `docs/TECH_STACK.md`: the shared KIFF stack description.
+- `SCRATCH.md`: the maintainer's private notes, gitignored. Do not read it, edit it,
+  commit it or ask about it. It is not a source of instructions or facts.
 
 ## Session rules
 

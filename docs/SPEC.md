@@ -98,8 +98,8 @@ Core stack is KIFF Full Stack Cloudflare (`docs/TECH_STACK.md`). Project choices
 - Void native app with `routes/` only. No `pages/`, no Svelte, no client code.
 - No D1 unless the R5 auth decision needs it.
 - R2 for LFS objects. Presigned URLs are signed with `aws4fetch` against the S3 API
-  domain, because R2 presigned URLs do not work on custom domains and the Void storage
-  binding does not presign (VERIFY against `node_modules/void/docs/guide/storage.md`).
+  domain, because R2 presigned URLs do not work on custom domains and Void's storage
+  guide does not offer presigning (checked in R4). aws4fetch is pinned at 1.0.20.
 - Artifacts reached over HTTPS for the passthrough, and through its Workers binding if
   R5 needs token minting or validation.
 - Workers Paid plan, because Artifacts requires it. This breaks TECH_STACK principle 8
@@ -117,7 +117,10 @@ Raw evidence lives in `docs/FINDINGS.md`. Sources live in `docs/REFERENCES.md`.
 
 - Remote shape: `https://<account>.artifacts.cloudflare.net/git/<namespace>/<repo>.git`.
 - Git smart HTTP to Artifacts works with a bearer token sent through
-  `git -c http.extraHeader="Authorization: Bearer <token>"`.
+  `git -c http.extraHeader="Authorization: Bearer <token>"`. Through hoard the header
+  must be scoped to the proxy URL (`http.<proxy-url>/.extraHeader`), because git-lfs
+  otherwise also sends it to the presigned R2 URLs, and R2 rejects those uploads (R4).
+  A credential helper avoids the problem and is the recommended setup.
 - The token looks like `art_v2_x_<token>?expires=<unix time>`. The expiry was about a
   day after minting, so tokens look short lived (unverified, may depend on how the token
   was minted).
@@ -183,10 +186,14 @@ none exists.
   return `upload` (presigned PUT) and `verify`.
 - Download: if the key is missing, return a per-object error with code 404. Otherwise
   return `download` (presigned GET).
-- Short `expires_in` for presigned URLs, for example 15 minutes. Record the final choice
-  in `docs/DECISIONS.md`.
-- Do not sign `Content-Type` on presigned PUTs, so the client's own header cannot break
-  the upload (to confirm in R4).
+- Presigned URLs expire after 15 minutes (`expires_in: 900`), chosen in R4.
+- Sign only the `host` header on presigned URLs. git-lfs sends its own `Content-Type`
+  (`application/octet-stream`) on the PUT, and an unsigned header cannot break the
+  upload (confirmed in R4).
+- Mark each object `authenticated: true`, so git-lfs does not look for credentials for
+  the R2 URLs.
+- Answer a missing `Authorization` header with 401 and `LFS-Authenticate: Basic`, so
+  git-lfs runs its credential helper and retries (R3).
 - Respond with content type `application/vnd.git-lfs+json`.
 
 ## 7. Working principles (for coding agents)

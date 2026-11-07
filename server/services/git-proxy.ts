@@ -2,14 +2,12 @@
 // the response back unchanged. hoard does not read or rewrite Git traffic.
 // Spike code for roadmap milestone R3 (docs/roadmap/v1.md).
 
+import { checkAccountId, isValidName } from "../names.ts";
 import { describeAuthorization } from "../redact.ts";
 
 // The three Git smart HTTP endpoints. Anything else under /git/ is refused, so the proxy
 // cannot be used to reach other Artifacts paths.
 const GIT_ENDPOINTS = new Set(["info/refs", "git-upload-pack", "git-receive-pack"]);
-
-// Provisional name rule until the Artifacts naming rules are recorded (roadmap R0).
-const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 
 // Request headers that Git needs Artifacts to see. Everything else (cookies, the Host
 // header, Cloudflare's own headers) is dropped.
@@ -35,17 +33,15 @@ export function parseGitPath(pathname: string): GitPath | null {
   if (!match) return null;
   const [, namespace, repo, endpoint] = match;
   if (!namespace || !repo || !endpoint) return null;
-  if (!NAME_PATTERN.test(namespace) || !NAME_PATTERN.test(repo)) return null;
+  if (!isValidName(namespace) || !isValidName(repo)) return null;
   if (!GIT_ENDPOINTS.has(endpoint)) return null;
   return { namespace, repo, endpoint };
 }
 
 // The Artifacts URL for a request: same path and query, Artifacts host.
 export function upstreamUrl(accountId: string, requestUrl: URL): string {
-  if (!/^[0-9a-f]{32}$/.test(accountId)) {
-    throw new Error("ACCOUNT_ID must be a 32 character hex Cloudflare account ID");
-  }
-  return `https://${accountId}.artifacts.cloudflare.net${requestUrl.pathname}${requestUrl.search}`;
+  const host = `${checkAccountId(accountId)}.artifacts.cloudflare.net`;
+  return `https://${host}${requestUrl.pathname}${requestUrl.search}`;
 }
 
 // Copies only the request headers listed in FORWARDED_REQUEST_HEADERS.

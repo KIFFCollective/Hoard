@@ -76,3 +76,18 @@ One short entry per non-obvious choice. Newest at the bottom.
   60 MiB push and gzip request bodies. Cloudflare's edge buffers each request body
   before the Worker runs, so every push is bound by the Workers request body limit
   (100 MB on Free and Pro). Artifacts' 64 MiB push limit is lower, so it binds first.
+- 2026-11-06: Added `aws4fetch` 1.0.20 (MIT, latest stable, allowed by SPEC 4) for R2
+  presigned URLs. No other new dependencies. `npm audit` still reports 0.
+- 2026-11-06: Presigned URLs expire after 900 seconds and sign only `host`. git-lfs asks
+  the batch route again before each retry, so short expiry does not hurt retries (R4).
+- 2026-11-06: R2 keys are `<namespace>/<repo>/<oid>`, so objects are isolated per repo.
+  Name, oid, account ID and bucket checks moved to `server/names.ts`, shared by the
+  passthrough and the LFS stub.
+- 2026-11-06: The R4 stub always returns an upload action and never checks whether the
+  object already exists. The existence check (dedupe) and `verify` are B1 work.
+- 2026-11-06: The R2 settings are Worker secrets (`R2_LFS_BUCKET`, `R2_ACCESS_KEY`,
+  `R2_SECRET_ACCESS_KEY`), set from `.env` with `npx void secret put` and stdin. The
+  bucket name is a secret only because Void requires every schema value to be one. The
+  unused `R2_TOKEN` in `.env` is not declared, so it stays out of the Worker.
+- 2026-11-06: Recommended client auth is a credential helper. `http.extraHeader` is only
+  supported when scoped to the proxy URL, because unscoped it reaches R2 (R4).

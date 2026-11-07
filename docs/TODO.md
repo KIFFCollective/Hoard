@@ -3,20 +3,23 @@
 Open work. **[Agent]** items can be done by a coding agent. **[Operator]** items need a
 person (accounts, money, decisions).
 
-## Before R4
+## Before R5
 
-- **[Operator] Create a throwaway R2 bucket and an R2 API token** for R4 (name the bucket
-  `lfsx-test-...`). The token needs Object Read and Write on that bucket only. Store the
-  key pair locally in `.env` and remotely with `npx void secret put`.
-- **[Operator] Fresh Artifacts write token** at the start of the R4 session. The current
-  one expires about a day after 2026-11-06.
-- **[Operator] Say how the Artifacts token was minted** and whether a TTL was chosen
-  (open R0 item, also needed for R5).
+- **[Operator] Fresh Artifacts write token** at the start of the R5 session if the
+  current one has expired (it expires about a day after 2026-11-06).
+- **[Operator] Remove `R2_TOKEN` from `.env`** if nothing else uses it. Presigning uses
+  the S3 key pair; hoard never reads `R2_TOKEN`.
 - **[Operator] Confirm SPEC 7, last principle.** The sentence about third-party code
   was cut off in the source draft and completed on 2026-11-06. Check the wording.
 - **[Agent] Finish R0** (roadmap): record the Artifacts namespace and repo naming rules.
 
 ## Later
+
+- **[Agent] README (B3) must explain client auth:** recommend a credential helper, and
+  warn that `http.extraHeader` must be scoped to the proxy URL, or uploads to R2 fail
+  with a misleading `Missing x-amz-content-sha256` error (FINDINGS, R4).
+- **[Agent] Empty the `lfsx-test` bucket** when Phase 1 ends (about 210 MB of R4 test
+  objects), and log it in the FINDINGS resources table.
 
 - **[Agent] Decide how to answer `POST .../info/lfs/locks/verify`** in B1. Today the
   proxy answers 404 before every LFS push (FINDINGS, R3). git-lfs carries on, but the

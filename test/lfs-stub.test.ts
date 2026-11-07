@@ -1,7 +1,26 @@
 import { describe, expect, test } from "vite-plus/test";
-import { parseBatchRequest, stubBatchResponse } from "../server/services/lfs-stub.ts";
+import {
+  buildBatchResponse,
+  parseBatchPath,
+  parseBatchRequest,
+} from "../server/services/lfs-stub.ts";
 
 const oid = "a".repeat(64);
+
+describe("parseBatchPath", () => {
+  test("reads the namespace and repo", () => {
+    expect(parseBatchPath("/git/test/cheese.git/info/lfs/objects/batch")).toEqual({
+      namespace: "test",
+      repo: "cheese",
+    });
+  });
+
+  test("refuses other paths and bad names", () => {
+    expect(parseBatchPath("/git/test/cheese.git/info/lfs/objects/verify")).toBeNull();
+    expect(parseBatchPath("/git/../cheese.git/info/lfs/objects/batch")).toBeNull();
+    expect(parseBatchPath("/git/test/cheese/info/lfs/objects/batch")).toBeNull();
+  });
+});
 
 describe("parseBatchRequest", () => {
   test("accepts a valid upload request", () => {
@@ -20,12 +39,34 @@ describe("parseBatchRequest", () => {
   });
 });
 
-describe("stubBatchResponse", () => {
-  test("uploads get no actions, downloads get a 404 error", () => {
-    const upload = stubBatchResponse({ operation: "upload", objects: [{ oid, size: 3 }] });
-    expect(upload.objects[0]).toEqual({ oid, size: 3, authenticated: true });
+describe("buildBatchResponse", () => {
+  const fakeHref = async (method: string, objectId: string) =>
+    `https://r2.test/${method}/${objectId}`;
 
-    const download = stubBatchResponse({ operation: "download", objects: [{ oid, size: 3 }] });
-    expect(download.objects[0]).toMatchObject({ error: { code: 404 } });
+  test("uploads get a PUT href, downloads get a GET href, both valid 15 minutes", async () => {
+    const upload = await buildBatchResponse(
+      { operation: "upload", objects: [{ oid, size: 3 }] },
+      fakeHref,
+    );
+    expect(upload).toEqual({
+      transfer: "basic",
+      hash_algo: "sha256",
+      objects: [
+        {
+          oid,
+          size: 3,
+          authenticated: true,
+          actions: { upload: { href: `https://r2.test/PUT/${oid}`, expires_in: 900 } },
+        },
+      ],
+    });
+
+    const download = await buildBatchResponse(
+      { operation: "download", objects: [{ oid, size: 3 }] },
+      fakeHref,
+    );
+    expect(download.objects[0]?.actions).toEqual({
+      download: { href: `https://r2.test/GET/${oid}`, expires_in: 900 },
+    });
   });
 });
