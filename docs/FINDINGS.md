@@ -703,3 +703,135 @@ What it means:
   script now sets `core.autocrlf=false` for the seed commit.
 - Not covered: the seeded repo's token is the user's single credential, so whoever runs
   the script must hand it over safely. hoard itself never sees it except in requests.
+
+## G1: go / no-go
+
+Date: 2026-11-07. Covers R0 to R6. Recommendation: GO for Phase 2 (B1 to B3), scoped
+to small teams with operator-managed repos, with the conditions in section 5.
+
+### 1. Does the proxy approach work end to end?
+
+Yes, on the deployed Worker with stock git 2.53.0 and git-lfs 3.7.1.
+
+| Check                                                              | Result    | Evidence   |
+| ------------------------------------------------------------------ | --------- | ---------- |
+| Clone, fetch, pull, shallow clone, push through one hoard URL      | Works     | R3         |
+| git-lfs finds the LFS routes on the same host with no `.lfsconfig` | Works     | R3         |
+| Pushes near the 64 MiB Artifacts limit, gzip request bodies        | Work      | R3         |
+| LFS uploads and downloads go straight to R2 via presigned URLs     | Works     | R4         |
+| 100 MB file round-trip with matching checksums                     | Works     | R4         |
+| No LFS bytes through the Worker                                    | Confirmed | R4         |
+| Seeded repo: plain `git add` sends patterned files to LFS          | Works     | R6         |
+| Artifacts holds only pointers (132 bytes each)                     | Confirmed | R3, R4, R6 |
+
+SPEC 9 acceptance criteria: the 50 MB round-trip is covered by the 100 MB test in R4
+(with the R4 stub, not the B1 handler); no file bytes pass through the Worker; the
+Artifacts repo holds pointers only; wrong assumptions are listed near the top of this
+file. B2 repeats these checks against the real B1 handler.
+
+What did not work as assumed:
+
+- Unscoped `http.extraHeader` sends the Artifacts token to R2 and breaks uploads (R4).
+  A scoped header or a credential helper works.
+- The first deploy needed `cloudflare.workers_dev: true`, or the Worker was unreachable
+  (R3).
+- Already-compressed files fail a few KiB below 32 MiB, with a vague message (R2).
+- Users who start with `git init` and push to a seeded repo get "fetch first" (R6).
+
+### 2. Is auth tolerable for a real user?
+
+Yes for a small team where an operator creates repos. Not yet for a large organization.
+
+- Setup per repo: the operator runs `scripts/create-repo.sh`, which seeds the repo and
+  mints a write token lasting up to a year. The user clones, enters any username and the
+  token once, and the credential helper stores it. Git and LFS then use the same token.
+- Users with several repos on one hoard host set
+  `git config --global credential.https://<hoard-host>.useHttpPath true` once (R5).
+- Remaining friction: one token per repo, because Artifacts tokens are repo-scoped. An
+  expired token gets 403, so git fails instead of prompting, and the user replaces the
+  stored token by hand. Users of `http.extraHeader` must scope the header.
+- Security: hoard stores no credentials, and Artifacts decides scope, repo, expiry and
+  revocation. The LFS check relies on observed status codes, mitigated in B1 (fail
+  closed, content-checked uploads, contract check). Revocation was not tested.
+- A large organization would want one credential per person across repos. That is
+  option B from R5 (hoard-issued tokens), a much bigger build, out of scope for v1.
+
+### 3. Is the cost sensible?
+
+Prices, read 2026-11-07:
+
+- Workers Paid: $5 per month, including 10 million requests and 30 million CPU ms.
+- Artifacts (Workers Paid only): 10,000 operations per month included, then $0.15 per
+  1,000; 1 GB-month included, then $0.50 per GB-month. Billing starts 2026-11-12 per the
+  pricing page (updated 2026-10-28), which replaces the 2026-10-14 date in the open beta
+  changelog.
+- R2 Standard: 10 GB-month, 1 million Class A and 10 million Class B operations free per
+  month, then $0.015 per GB-month, $4.50 per million Class A, $0.36 per million Class B.
+  Egress is free.
+- GitHub LFS (VERIFY, sources disagree on the included amounts): $0.07 per GiB-month of
+  storage and $0.0875 per GiB of download bandwidth beyond the included quota, per
+  GitHub's billing docs. Third-party 2026 sources list 10 GiB of each included on Free
+  and Pro.
+
+Monthly estimates. Pointer repos stay inside Artifacts' free 1 GB, and LFS objects
+average 50 MB, so R2 operation counts stay inside the free tier:
+
+| Scenario                                                 | hoard (Workers Paid + Artifacts + R2) | R2 + standalone LFS Worker, Git elsewhere | GitHub LFS (storage + bandwidth) |
+| -------------------------------------------------------- | ------------------------------------- | ----------------------------------------- | -------------------------------- |
+| Small team: 50 GB LFS, 200 GB downloaded, 20,000 Git ops | about $7 ($5 + $1.50 ops + $0.60 R2)  | about $0.60 (Workers Free is enough)      | about $19 ($2.80 + $16.60)       |
+| Larger: 1 TB LFS, 2 TB downloaded, 50,000 Git ops        | about $26 ($5 + $6 ops + $14.85 R2)   | about $15                                 | about $243 ($69 + $174)          |
+
+Reading the table:
+
+- Compared with GitHub LFS, hoard is several times cheaper, mostly because R2 egress is
+  free and GitHub charges for LFS bandwidth.
+- Compared with R2 plus a standalone LFS Worker and Git hosted elsewhere (fallback F1),
+  hoard costs about $6 to $11 more per month: the Workers Paid subscription and Artifacts
+  operations. On an account that already pays for Workers Paid, the difference is only
+  the Artifacts operations. That money buys the seamless setup (one URL, one credential,
+  no committed `.lfsconfig`) with everything on Cloudflare.
+- Unknown: whether the `info/refs` validation calls count as Artifacts operations. If
+  each LFS batch call costs one operation, a busy repo pays about $0.15 per 1,000 batch
+  calls. Check the Artifacts usage metrics after B1.
+- R2 storage only grows, because LFS has no server-side garbage collection (B4).
+
+### 4. What breaks if Cloudflare changes Artifacts?
+
+Artifacts is in open beta and has already changed during this experiment's lifetime (a
+1 GB limit for repos created from 2026-09-29, and a moved billing date).
+
+| Change                                              | Effect on hoard                                        | Mitigation                                      |
+| --------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------- |
+| Token status codes change                           | LFS checks refuse (fail closed): outage, no exposure   | Contract check in B2; ISSUES draft              |
+| Write check moves from `info/refs` to the push POST | A read token could upload LFS objects, but not commits | Content-checked uploads, dedupe, contract check |
+| Remote URL shape changes                            | Passthrough breaks                                     | One function (`upstreamUrl`)                    |
+| Limits change (file, push, repo size)               | Users hit new errors; LFS files are unaffected         | Document; LFS keeps large files out of Git      |
+| Pricing changes                                     | The cost table changes                                 | Re-check before wider use                       |
+| Artifacts starts serving LFS itself                 | No effect: hoard answers LFS routes first              | Possible future alternative to R2               |
+| Artifacts is discontinued                           | Git hosting must move                                  | Exit path below                                 |
+
+Exit path: Git history is plain Git (`git clone --mirror` works), and LFS objects are
+plain files in R2 under `<namespace>/<repo>/<oid>`, which any LFS server can serve. No
+data is locked in.
+
+### 5. Recommendation
+
+GO for Phase 2 (B1 handler, B2 integration test, B3 README), for small teams with
+operator-managed repos, on these conditions:
+
+1. B1 includes the R5 mitigations: one fail-closed access check, content-checked uploads
+   (first test that git-lfs and R2 support the signed checksum header), and dedupe.
+2. B2 includes the token contract check, so a change in Artifacts' behavior is caught.
+3. While Artifacts is in beta, hoard holds no data that exists nowhere else.
+4. Re-check Artifacts pricing and limits before any wider use.
+
+NO-GO would be the right call if one credential per person across many repos is a hard
+requirement for v1 (that needs option B), or if paying for Workers Paid is not
+acceptable (then F1, the standalone LFS server, is the cheaper path).
+
+### Throwaway resources to delete when Phase 1 evidence is no longer needed
+
+See the resources table near the top: the `test/test` and `lfsx-test-seed` Artifacts
+repos, the `lfsx-test` R2 bucket (about 216 MB), the R2 API token and its Worker
+secrets, and the short-lived test tokens (they expire on their own). The `hoard` Worker
+stays for Phase 2.

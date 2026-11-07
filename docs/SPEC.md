@@ -143,8 +143,10 @@ Raw evidence lives in `docs/FINDINGS.md`. Sources live in `docs/REFERENCES.md`.
   repo for repos created on or after 2026-09-29 (10 GB for older), 1 TB per account
   (can be raised), 2,000 Git requests per 10 seconds per repo, and 2,000 control-plane
   requests per 10 seconds per namespace. R2 probes the per-file and per-push limits.
-- Artifacts needs the Workers Paid plan. The pricing page says billing begins
-  2026-11-12, at $0.50 per GB-month after the first GB, plus operations.
+- Artifacts needs the Workers Paid plan. The pricing page (updated 2026-10-28, read
+  2026-11-07) says billing begins 2026-11-12: 10,000 operations per month included, then
+  $0.15 per 1,000; 1 GB-month included, then $0.50 per GB-month. Cost estimates in
+  FINDINGS G1.
 - Artifacts has a Workers binding (create, fork, import, list, get repo handle,
   `createToken("read" or "write", ttlSeconds)`), a REST API, and the Git protocol over
   HTTPS. It emits events (`pushed`, `cloned`, `fetched`, repo lifecycle) to Queues.

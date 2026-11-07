@@ -5,6 +5,10 @@ person (accounts, money, decisions).
 
 ## Open now
 
+- **[Operator] G1 decision:** read FINDINGS G1 and give an explicit GO or NO-GO for
+  Phase 2 (B1 to B3). Recommendation: GO, scoped to small teams with operator-managed
+  repos.
+
 - **[Operator] Replace the 24 hour initial token** with a long-lived one before the
   current token expires (about 2026-11-07, late), for example
   `npx wrangler artifacts repos issue-token test --namespace test --scope write --ttl 2592000`
