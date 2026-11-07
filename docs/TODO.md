@@ -32,7 +32,5 @@ person (accounts, money, decisions).
 - **[Agent] Recheck `Temporal`** at each compatibility date bump. It is missing locally
   and deployed (2026-11-06). hoard only needs plain seconds for `expires_in`, so this
   blocks nothing.
-- **[Operator] Decide on LICENSE.md.** TECH_STACK lists it in the repo layout but the
-  project has none yet.
 - **[Agent] Delete the `test/test` Artifacts repo** once Phase 1 no longer needs it, and
   log it in the FINDINGS resources table. It holds about 65 MiB of R3 test data.

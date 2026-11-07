@@ -128,3 +128,5 @@ One short entry per non-obvious choice. Newest at the bottom.
   An R2 error other than 404 fails the batch with 503 instead of guessing.
 - 2026-11-07: The maintainer approved the seed pattern list in `seed/gitattributes` as
   the default. Operators edit it before creating repos.
+- 2026-11-07: License is AGPL-3.0-or-later (`LICENSE.md`, same text as other KIFF
+  projects; `package.json` license field). First release `0.1.0`, tagged `v0.1.0`.

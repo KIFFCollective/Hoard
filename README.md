@@ -19,7 +19,7 @@ There is no `git lfs track` and no `.lfsconfig` in this flow. Each new repo is c
 with a `.gitattributes` that already lists common large file types, so git-lfs picks
 them up on `git add`. Users have one URL and one credential per repo.
 
-Status: version 0.0.0, built and tested as an experiment (see `docs/FINDINGS.md`).
+Status: version 0.1.0, the first release, built and tested as an experiment (see `docs/FINDINGS.md`).
 Artifacts itself is in open beta, so do not keep data in hoard that exists nowhere
 else.
 
@@ -256,4 +256,5 @@ Project documents are in `docs/`: `SPEC.md` (design), `roadmap/v1.md` (milestone
 
 ## License
 
-Not chosen yet.
+GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`). See
+[LICENSE.md](LICENSE.md).
