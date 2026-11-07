@@ -137,10 +137,12 @@ Raw evidence lives in `docs/FINDINGS.md`. Sources live in `docs/REFERENCES.md`.
 
 ### 5.2 From docs (VERIFY against live docs before relying on them)
 
-- Artifacts limits: 32 MiB per file (already-compressed files may be rejected slightly
-  below), 64 MiB per push, 50,000 objects per push, 1 GB per repo for repos created on
-  or after 2026-09-29 (10 GB for older), 1 TB per account, 2,000 Git requests per 10
-  seconds per repo.
+- Artifacts limits (checked against the live limits page 2026-11-07): 32 MiB per file
+  (already-compressed files may be rejected slightly below), 64 MiB per push, 50,000
+  objects per push, 1 MiB of ref updates per push, 100,000 entries per folder, 1 GB per
+  repo for repos created on or after 2026-09-29 (10 GB for older), 1 TB per account
+  (can be raised), 2,000 Git requests per 10 seconds per repo, and 2,000 control-plane
+  requests per 10 seconds per namespace. R2 probes the per-file and per-push limits.
 - Artifacts needs the Workers Paid plan. The pricing page says billing begins
   2026-11-12, at $0.50 per GB-month after the first GB, plus operations.
 - Artifacts has a Workers binding (create, fork, import, list, get repo handle,
@@ -184,8 +186,9 @@ none exists.
   JSON error.
 - Validate oids strictly (64 lowercase hex characters) and sizes (non-negative
   integers). Never use a client oid for pathing before validation.
-- Validate namespace and repo names against the Artifacts naming rules (to be recorded
-  in R0) so keys cannot be abused.
+- Validate namespace and repo names against the Artifacts naming rules (letter or digit
+  first, then letters, digits, `.`, `_`, `-`; namespaces 2 to 63 characters; repo names
+  capped at 100 by hoard) so keys cannot be abused. Implemented in `server/names.ts`.
 - Upload: if the key exists in R2 with a matching size, return no actions. Otherwise
   return `upload` (presigned PUT) and `verify`.
 - Download: if the key is missing, return a per-object error with code 404. Otherwise

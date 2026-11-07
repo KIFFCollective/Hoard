@@ -13,7 +13,6 @@ person (accounts, money, decisions).
   the S3 key pair; hoard never reads `R2_TOKEN`.
 - **[Operator] Confirm SPEC 7, last principle.** The sentence about third-party code
   was cut off in the source draft and completed on 2026-11-06. Check the wording.
-- **[Agent] Finish R0** (roadmap): record the Artifacts namespace and repo naming rules.
 - **[Operator] File the Artifacts issue** drafted in `docs/ISSUES.md` (token status codes
   or a token check), then add its link there and in `docs/REFERENCES.md`.
 

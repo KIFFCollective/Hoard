@@ -1,12 +1,21 @@
 // Shared input checks. Values from URLs and env are checked here before they are used to
 // build hostnames, URLs or R2 keys.
 
-// Provisional rule for Artifacts namespace and repo names until the Artifacts naming
-// rules are recorded (roadmap R0).
-const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+// Artifacts naming rules (Artifacts limits page, read 2026-11-07): names start with a
+// letter or digit, and the remaining characters may be letters, digits, ".", "_" and
+// "-". Namespace names are 2 to 63 characters.
+const NAMESPACE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{1,62}$/;
 
-export function isValidName(name: string): boolean {
-  return NAME_PATTERN.test(name) && name !== "." && name !== "..";
+// The docs give no length limit for repo names. 100 characters is our own cap, so an
+// absurdly long name never reaches Artifacts or R2. Not an Artifacts rule.
+const REPO_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+
+export function isValidNamespace(name: string): boolean {
+  return NAMESPACE_PATTERN.test(name);
+}
+
+export function isValidRepoName(name: string): boolean {
+  return REPO_PATTERN.test(name);
 }
 
 // A Cloudflare account ID is 32 lowercase hex characters. Checked before it becomes part

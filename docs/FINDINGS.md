@@ -46,7 +46,11 @@ Artifacts issued when the namespace was created. No TTL was chosen; it lasts abo
 day. So the default lifetime of a namespace's first token is about 24 hours. Whether
 tokens minted later (binding `createToken`, REST API) can live longer is an R5 question.
 
-Not yet recorded: the naming rules.
+Naming rules (Artifacts limits and namespaces pages, read 2026-11-07): namespace and
+repo names start with a letter or digit; the remaining characters may be letters,
+digits, `.`, `_` and `-`. Namespace names are 2 to 63 characters. No length limit is
+documented for repo names, so hoard caps them at 100 characters itself. Implemented in
+`server/names.ts` with tests in `test/names.test.ts`.
 
 ### R0 addendum: auth modes (2026-11-06, read-only `git ls-remote` against `test/test`)
 

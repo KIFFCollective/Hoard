@@ -60,6 +60,7 @@ One short entry per non-obvious choice. Newest at the bottom.
   `set-cookie`. Simpler than a general proxy and enough for Git (FINDINGS, R3).
 - 2026-11-06: Namespace and repo names use a provisional pattern
   (`[A-Za-z0-9][A-Za-z0-9._-]{0,99}`) until the Artifacts naming rules are recorded (R0).
+  Replaced 2026-11-07 by the documented rules; see the entry below.
 - 2026-11-06: Logs show a credential only as its scheme plus the first 8 hex characters
   of the SHA-256 of the whole header value. That proves two requests carried the same
   credential without revealing it.
@@ -98,3 +99,7 @@ One short entry per non-obvious choice. Newest at the bottom.
   calls with one `info/refs` request to Artifacts, accepting only an exact 200. Chosen by
   the maintainer after the risk review in FINDINGS R5 (observed, not documented, status
   codes; mitigated by fail-closed checks, content-checked uploads and a contract check).
+- 2026-11-07: Name checks follow the documented Artifacts rules: letter or digit first,
+  then letters, digits, `.`, `_`, `-`; namespaces 2 to 63 characters. Repo names have no
+  documented length limit, so hoard caps them at 100 characters (its own rule, flagged
+  as such in `server/names.ts`).

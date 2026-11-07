@@ -4,7 +4,7 @@
 // whether an object already exists (B1). Replaced by the real handler in B1.
 
 import { describeAuthorization } from "../redact.ts";
-import { isValidName, isValidOid } from "../names.ts";
+import { isValidNamespace, isValidOid, isValidRepoName } from "../names.ts";
 import { objectKey, presignUrl, PRESIGN_SECONDS, type R2Settings } from "./presign.ts";
 
 const LFS_CONTENT_TYPE = "application/vnd.git-lfs+json";
@@ -30,7 +30,8 @@ export function parseBatchPath(pathname: string): RepoLocation | null {
   const match = /^\/git\/([^/]+)\/([^/]+)\.git\/info\/lfs\/objects\/batch$/.exec(pathname);
   if (!match) return null;
   const [, namespace, repo] = match;
-  if (!namespace || !repo || !isValidName(namespace) || !isValidName(repo)) return null;
+  if (!namespace || !repo) return null;
+  if (!isValidNamespace(namespace) || !isValidRepoName(repo)) return null;
   return { namespace, repo };
 }
 

@@ -2,7 +2,7 @@
 // the response back unchanged. hoard does not read or rewrite Git traffic.
 // Spike code for roadmap milestone R3 (docs/roadmap/v1.md).
 
-import { checkAccountId, isValidName } from "../names.ts";
+import { checkAccountId, isValidNamespace, isValidRepoName } from "../names.ts";
 import { describeAuthorization } from "../redact.ts";
 
 // The three Git smart HTTP endpoints. Anything else under /git/ is refused, so the proxy
@@ -33,7 +33,7 @@ export function parseGitPath(pathname: string): GitPath | null {
   if (!match) return null;
   const [, namespace, repo, endpoint] = match;
   if (!namespace || !repo || !endpoint) return null;
-  if (!isValidName(namespace) || !isValidName(repo)) return null;
+  if (!isValidNamespace(namespace) || !isValidRepoName(repo)) return null;
   if (!GIT_ENDPOINTS.has(endpoint)) return null;
   return { namespace, repo, endpoint };
 }
