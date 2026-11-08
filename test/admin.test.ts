@@ -1,0 +1,442 @@
+import { afterEach, describe, expect, test, vi } from "vite-plus/test";
+import {
+  checkRepoNames,
+  DEFAULT_TOKEN_TTL,
+  deleteRepoObjects,
+  handleCreateRepo,
+  handleDeleteRepo,
+  handleListTokens,
+  handleMintToken,
+  handleRevokeToken,
+  hoardRemote,
+  parseScope,
+  parseTtl,
+  TEMPLATE_REPO,
+  type AdminSettings,
+} from "../server/services/admin.ts";
+
+const accountId = "0123456789abcdef0123456789abcdef";
+const adminToken = "f".repeat(64);
+const apiToken = "cf-api-token";
+const settings: AdminSettings = {
+  adminToken,
+  api: { accountId, apiToken },
+  r2: { accountId, accessKeyId: "AKID", secretAccessKey: "SECRET", bucket: "lfs-bucket" },
+};
+const apiBase = `https://api.cloudflare.com/client/v4/accounts/${accountId}/artifacts/namespaces/team`;
+const r2Bucket = `https://${accountId}.r2.cloudflarestorage.com/lfs-bucket`;
+const oid = (n: number) => n.toString(16).padStart(64, "0");
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+// A fake upstream: each handler sees (method, url, parsed JSON body) and returns a Response.
+type Upstream = (method: string, url: string, body: unknown) => Response | Promise<Response>;
+interface Call {
+  method: string;
+  url: string;
+  body: unknown;
+  authorization: string | null;
+}
+
+function stubFetch(upstream: Upstream): Call[] {
+  const calls: Call[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const text = await request.text();
+      const body = text ? JSON.parse(text) : undefined;
+      calls.push({
+        method: request.method,
+        url: request.url,
+        body,
+        authorization: request.headers.get("authorization"),
+      });
+      return upstream(request.method, request.url, body);
+    }),
+  );
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  return calls;
+}
+
+function ok(result: unknown, status = 200): Response {
+  return Response.json({ result, success: true, errors: [], messages: [] }, { status });
+}
+
+function fail(status: number, message: string): Response {
+  return Response.json(
+    { result: null, success: false, errors: [{ code: 10000, message }], messages: [] },
+    { status },
+  );
+}
+
+const minted = {
+  id: "tok1234567890abc",
+  plaintext: "art_v2_x_secret?expires=1999999999",
+  scope: "write",
+  expires_at: "2033-05-18T03:33:19.000Z",
+};
+
+function adminRequest(method: string, path: string, body?: unknown, token = adminToken): Request {
+  return new Request(`https://hoard.example.workers.dev${path}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${token}`,
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+describe("input checks", () => {
+  test("checkRepoNames", () => {
+    expect(checkRepoNames("team", "cheese")).toBeNull();
+    expect(checkRepoNames("t", "cheese")).toContain("namespace");
+    expect(checkRepoNames("team", "../x")).toContain("name");
+    expect(checkRepoNames("team", 7)).toContain("name");
+    expect(checkRepoNames("team", TEMPLATE_REPO)).toContain("reserved");
+  });
+
+  test("parseTtl defaults to 30 days and enforces the Artifacts range", () => {
+    expect(parseTtl(undefined)).toBe(DEFAULT_TOKEN_TTL);
+    expect(parseTtl(60)).toBe(60);
+    expect(parseTtl(31_536_000)).toBe(31_536_000);
+    for (const bad of [59, 31_536_001, 1.5, "3600", null, -1]) expect(parseTtl(bad)).toBeNull();
+  });
+
+  test("parseScope", () => {
+    expect(parseScope("read")).toBe("read");
+    expect(parseScope("write")).toBe("write");
+    expect(parseScope("admin")).toBeNull();
+    expect(parseScope(undefined)).toBeNull();
+  });
+
+  test("hoardRemote uses hoard's own origin", () => {
+    expect(hoardRemote("https://hoard.example.workers.dev/admin/repos", "team", "cheese")).toBe(
+      "https://hoard.example.workers.dev/git/team/cheese.git",
+    );
+  });
+});
+
+describe("admin authentication", () => {
+  test("a wrong token gets 401 and never reaches Artifacts", async () => {
+    const calls = stubFetch(() => ok({}));
+    const response = await handleCreateRepo(
+      adminRequest("POST", "/admin/repos", { namespace: "team", name: "cheese" }, "wrong"),
+      settings,
+    );
+    expect(response.status).toBe(401);
+    expect(response.headers.get("www-authenticate")).toContain("Bearer");
+    expect(calls).toHaveLength(0);
+  });
+
+  test("an Artifacts token is not an admin token", async () => {
+    const calls = stubFetch(() => ok({}));
+    const response = await handleListTokens(
+      adminRequest("GET", "/admin/repos/team/cheese/tokens", undefined, minted.plaintext),
+      settings,
+      "team",
+      "cheese",
+    );
+    expect(response.status).toBe(401);
+    expect(calls).toHaveLength(0);
+  });
+
+  test("a short ADMIN_TOKEN disables the routes with 503", async () => {
+    const calls = stubFetch(() => ok({}));
+    const response = await handleListTokens(
+      adminRequest("GET", "/admin/repos/team/cheese/tokens", undefined, "short"),
+      { ...settings, adminToken: "short" },
+      "team",
+      "cheese",
+    );
+    expect(response.status).toBe(503);
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("POST /admin/repos", () => {
+  test("forks the template, mints a write token, returns the hoard remote", async () => {
+    const calls = stubFetch((method, url) => {
+      if (url === `${apiBase}/repos/${TEMPLATE_REPO}/fork`) return ok({ token: "ignored" }, 201);
+      if (url === `${apiBase}/tokens`) return ok(minted, 201);
+      return fail(500, `unexpected ${method} ${url}`);
+    });
+    const response = await handleCreateRepo(
+      adminRequest("POST", "/admin/repos", { namespace: "team", name: "cheese", ttl: 3600 }),
+      settings,
+    );
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({
+      namespace: "team",
+      name: "cheese",
+      remote: "https://hoard.example.workers.dev/git/team/cheese.git",
+      token: minted.plaintext,
+      token_id: minted.id,
+      scope: "write",
+      expires_at: minted.expires_at,
+    });
+    expect(calls.map((call) => call.body)).toEqual([
+      { name: "cheese" },
+      { repo: "cheese", scope: "write", ttl: 3600 },
+    ]);
+    expect(calls.every((call) => call.authorization === `Bearer ${apiToken}`)).toBe(true);
+  });
+
+  test("never logs the minted token", async () => {
+    stubFetch((_method, url) => (url.endsWith("/fork") ? ok({}, 201) : ok(minted, 201)));
+    const log = vi.mocked(console.log);
+    await handleCreateRepo(
+      adminRequest("POST", "/admin/repos", { namespace: "team", name: "cheese" }),
+      settings,
+    );
+    const logged = log.mock.calls.flat().join(" ");
+    expect(logged).not.toContain("art_v2");
+    expect(logged).not.toContain(adminToken);
+  });
+
+  test("validates the body before calling Artifacts", async () => {
+    const calls = stubFetch(() => ok({}));
+    const cases: unknown[] = [
+      { namespace: "team", name: TEMPLATE_REPO },
+      { namespace: "team", name: "bad/name" },
+      { namespace: "team", name: "cheese", ttl: 30 },
+      ["not", "an", "object"],
+    ];
+    for (const body of cases) {
+      const response = await handleCreateRepo(adminRequest("POST", "/admin/repos", body), settings);
+      expect(response.status).toBe(400);
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  test("a missing template gets a 404 that says how to fix it", async () => {
+    stubFetch(() => fail(404, "Repository not found"));
+    const response = await handleCreateRepo(
+      adminRequest("POST", "/admin/repos", { namespace: "team", name: "cheese" }),
+      settings,
+    );
+    expect(response.status).toBe(404);
+    expect(((await response.json()) as { error: string }).error).toContain("team/template");
+  });
+
+  test("an existing repo gets Artifacts' 409", async () => {
+    stubFetch(() => fail(409, "repo already exists: cheese"));
+    const response = await handleCreateRepo(
+      adminRequest("POST", "/admin/repos", { namespace: "team", name: "cheese" }),
+      settings,
+    );
+    expect(response.status).toBe(409);
+  });
+
+  test("a failed mint after the fork says the repo exists and how to finish", async () => {
+    stubFetch((_method, url) => (url.endsWith("/fork") ? ok({}, 201) : fail(500, "boom")));
+    const response = await handleCreateRepo(
+      adminRequest("POST", "/admin/repos", { namespace: "team", name: "cheese" }),
+      settings,
+    );
+    expect(response.status).toBe(502);
+    expect(((await response.json()) as { error: string }).error).toContain(
+      "POST /admin/repos/team/cheese/tokens",
+    );
+  });
+
+  test("Artifacts refusing hoard's API token is a 502, not the caller's fault", async () => {
+    stubFetch(() => fail(403, "Authentication error"));
+    const response = await handleCreateRepo(
+      adminRequest("POST", "/admin/repos", { namespace: "team", name: "cheese" }),
+      settings,
+    );
+    expect(response.status).toBe(502);
+  });
+});
+
+describe("tokens", () => {
+  test("mint: scope is required, ttl defaults to 30 days", async () => {
+    const calls = stubFetch(() => ok({ ...minted, scope: "read" }, 201));
+    const bad = await handleMintToken(
+      adminRequest("POST", "/admin/repos/team/cheese/tokens", {}),
+      settings,
+      "team",
+      "cheese",
+    );
+    expect(bad.status).toBe(400);
+    const good = await handleMintToken(
+      adminRequest("POST", "/admin/repos/team/cheese/tokens", { scope: "read" }),
+      settings,
+      "team",
+      "cheese",
+    );
+    expect(good.status).toBe(201);
+    expect(calls.map((call) => call.body)).toEqual([
+      { repo: "cheese", scope: "read", ttl: DEFAULT_TOKEN_TTL },
+    ]);
+  });
+
+  test("list asks for every state", async () => {
+    const calls = stubFetch(() => ok([{ id: "a", scope: "read", state: "revoked" }]));
+    const response = await handleListTokens(
+      adminRequest("GET", "/admin/repos/team/cheese/tokens"),
+      settings,
+      "team",
+      "cheese",
+    );
+    expect(response.status).toBe(200);
+    expect(calls[0]?.url).toBe(`${apiBase}/repos/cheese/tokens?state=all&per_page=100&page=1`);
+  });
+
+  test("revoke: only a token of this repo is revoked", async () => {
+    const calls = stubFetch((method, url) => {
+      if (method === "GET") return ok([{ id: "mine123", scope: "read", state: "active" }]);
+      if (method === "DELETE" && url === `${apiBase}/tokens/mine123`) return ok({ id: "mine123" });
+      return fail(500, "unexpected");
+    });
+    const other = await handleRevokeToken(
+      adminRequest("DELETE", "/admin/repos/team/cheese/tokens/theirs456"),
+      settings,
+      "team",
+      "cheese",
+      "theirs456",
+    );
+    expect(other.status).toBe(404);
+    expect(calls.some((call) => call.method === "DELETE")).toBe(false);
+
+    const mine = await handleRevokeToken(
+      adminRequest("DELETE", "/admin/repos/team/cheese/tokens/mine123"),
+      settings,
+      "team",
+      "cheese",
+      "mine123",
+    );
+    expect(mine.status).toBe(200);
+    expect(calls.filter((call) => call.method === "DELETE")).toHaveLength(1);
+  });
+
+  test("revoke: an id that could change the path is refused", async () => {
+    const calls = stubFetch(() => ok([]));
+    const response = await handleRevokeToken(
+      adminRequest("DELETE", "/admin/repos/team/cheese/tokens/x"),
+      settings,
+      "team",
+      "cheese",
+      "../repos/other",
+    );
+    expect(response.status).toBe(400);
+    expect(calls).toHaveLength(0);
+  });
+});
+
+// R2 ListObjectsV2 answers, in the shape R2 returned in the B7 probe.
+function listXml(keys: string[], next: string | null): Response {
+  const contents = keys.map((key) => `<Contents><Key>${key}</Key><Size>1</Size></Contents>`);
+  const truncated = next === null ? "false" : "true";
+  const token = next === null ? "" : `<NextContinuationToken>${next}</NextContinuationToken>`;
+  return new Response(
+    `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult>${contents.join("")}` +
+      `<IsTruncated>${truncated}</IsTruncated>${token}</ListBucketResult>`,
+  );
+}
+
+describe("DELETE /admin/repos/:namespace/:name", () => {
+  test("deletes the repo, then every object under its prefix, across pages", async () => {
+    const calls = stubFetch((method, url) => {
+      if (method === "DELETE" && url === `${apiBase}/repos/cheese`) return ok({ id: "r" }, 202);
+      if (method === "GET" && url.startsWith(r2Bucket)) {
+        const continuation = new URL(url).searchParams.get("continuation-token");
+        return continuation === null
+          ? listXml([`team/cheese/${oid(1)}`, `team/cheese/${oid(2)}`], "page2")
+          : listXml([`team/cheese/${oid(3)}`, "team/cheese/not-an-oid"], null);
+      }
+      if (method === "DELETE" && url.startsWith(r2Bucket))
+        return new Response(null, { status: 204 });
+      return fail(500, `unexpected ${method} ${url}`);
+    });
+    const response = await handleDeleteRepo(
+      adminRequest("DELETE", "/admin/repos/team/cheese"),
+      settings,
+      "team",
+      "cheese",
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      namespace: "team",
+      name: "cheese",
+      repo_deleted: true,
+      objects_deleted: 3,
+      objects_skipped: 1,
+      more_objects_remaining: false,
+    });
+    // The repo is deleted before any R2 object.
+    expect(calls[0]?.url).toBe(`${apiBase}/repos/cheese`);
+    const listUrl = new URL(calls[1]?.url ?? "");
+    expect(listUrl.searchParams.get("prefix")).toBe("team/cheese/");
+    const deletedKeys = calls
+      .filter((call) => call.method === "DELETE" && call.url.startsWith(r2Bucket))
+      .map((call) => new URL(call.url).pathname);
+    expect(deletedKeys).toEqual([1, 2, 3].map((n) => `/lfs-bucket/team/cheese/${oid(n)}`));
+  });
+
+  test("a repo that is already gone still gets its objects cleaned up", async () => {
+    stubFetch((method, url) => {
+      if (url.startsWith(apiBase)) return fail(404, "Repository not found");
+      if (method === "GET") return listXml([`team/cheese/${oid(1)}`], null);
+      return new Response(null, { status: 204 });
+    });
+    const response = await handleDeleteRepo(
+      adminRequest("DELETE", "/admin/repos/team/cheese"),
+      settings,
+      "team",
+      "cheese",
+    );
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as { objects_deleted: number }).objects_deleted).toBe(1);
+  });
+
+  test("the template repo cannot be deleted here", async () => {
+    const calls = stubFetch(() => ok({}));
+    const response = await handleDeleteRepo(
+      adminRequest("DELETE", `/admin/repos/team/${TEMPLATE_REPO}`),
+      settings,
+      "team",
+      TEMPLATE_REPO,
+    );
+    expect(response.status).toBe(400);
+    expect(calls).toHaveLength(0);
+  });
+
+  test("an R2 failure is a 502 and says to try again", async () => {
+    stubFetch((_method, url) =>
+      // 403, not 5xx: aws4fetch retries 5xx answers with backoff, which would slow the test.
+      url.startsWith(apiBase) ? ok({ id: "r" }, 202) : new Response("", { status: 403 }),
+    );
+    const response = await handleDeleteRepo(
+      adminRequest("DELETE", "/admin/repos/team/cheese"),
+      settings,
+      "team",
+      "cheese",
+    );
+    expect(response.status).toBe(502);
+  });
+});
+
+describe("deleteRepoObjects", () => {
+  test("stops at the cap and reports that more remain", async () => {
+    stubFetch((method) =>
+      method === "GET"
+        ? listXml(
+            [1, 2, 3].map((n) => `team/cheese/${oid(n)}`),
+            null,
+          )
+        : new Response(null, { status: 204 }),
+    );
+    expect(await deleteRepoObjects(settings.r2, "team", "cheese", 2)).toEqual({
+      objects_deleted: 2,
+      objects_skipped: 0,
+      more_objects_remaining: true,
+    });
+  });
+});

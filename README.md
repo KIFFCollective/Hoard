@@ -61,8 +61,8 @@ File contents never pass through the Worker.
 - Node.js and npm (tested with Node 25.9.0) to build and deploy.
 - For users: `git` and `git-lfs` (tested with git 2.53.0 and git-lfs 3.7.1), with
   `git lfs install` run once per machine.
-- For operators creating repos: `wrangler` logged in with Artifacts write access. The
-  scripts run it through `npx`, so it does not need to be installed.
+- For operators: a Cloudflare API token with **Artifacts Edit** on this account only
+  (hoard uses it to manage repos), and `curl` for the admin routes.
 
 ## Deploy hoard
 
@@ -79,14 +79,20 @@ File contents never pass through the Worker.
    npx void connect --platform cloudflare
    ```
 
-3. Set the four Worker secrets. Each command asks for the value with hidden input.
+3. Set the six Worker secrets. Each command asks for the value with hidden input.
 
    ```
    npx void secret put ACCOUNT_ID            # your Cloudflare account ID
    npx void secret put R2_LFS_BUCKET         # the R2 bucket name
    npx void secret put R2_ACCESS_KEY         # R2 API token: access key ID
    npx void secret put R2_SECRET_ACCESS_KEY  # R2 API token: secret access key
+   npx void secret put ARTIFACTS_API_TOKEN   # Cloudflare API token, Artifacts Edit only
+   npx void secret put ADMIN_TOKEN           # admin route secret, at least 32 characters
    ```
+
+   Generate `ADMIN_TOKEN` with `openssl rand -hex 32` and keep it somewhere private.
+   Anyone holding it can create and delete every repo. The admin routes stay disabled
+   (`503`) while it is missing or shorter than 32 characters.
 
 4. Deploy.
 
@@ -98,14 +104,99 @@ File contents never pass through the Worker.
    `void.config.ts` sets `cloudflare.workers_dev: true`. Without it the workers.dev URL
    stays off and every request gets Cloudflare error 1042.
 
-For local development, put the same four values in a `.env` file at the project root
+For local development, put the same six values in a `.env` file at the project root
 (it is gitignored) and run `npm run dev`.
 
-## Create a repo (operators)
+## Admin routes (operators)
 
-Use `scripts/create-repo.sh` for every new repo. It creates the Artifacts repo, mints a
-write token for it, and pushes a first commit containing `seed/gitattributes` as the
-repo's `.gitattributes`.
+Operators manage repos through hoard's `/admin/` routes. Every call needs
+`Authorization: Bearer <ADMIN_TOKEN>`. User tokens never work here, and `ADMIN_TOKEN`
+never works on the Git and LFS routes. The examples use these shell variables:
+
+```
+HOARD=https://hoard.<your-subdomain>.workers.dev
+ADMIN="Authorization: Bearer <ADMIN_TOKEN>"
+```
+
+Namespace names are 2 to 63 characters. Namespace and repo names start with a letter or
+digit and may contain letters, digits, `.`, `_` and `-`. hoard limits repo names to 100
+characters. The name `template` is reserved (see below).
+
+### Once per namespace: create the template repo
+
+New repos are forks of a repo called `template` in the same namespace, which holds the
+seeded `.gitattributes`. Create it once per namespace with the script (it needs
+`ACCOUNT_ID` and `ARTIFACTS_API_TOKEN` in `.env`):
+
+```
+TOKEN_FILE=~/private/template.token NAMESPACE=<namespace> TTL=3600 \
+bash scripts/create-repo.sh template
+```
+
+The token it writes is only needed if you want to change the template later (for
+example to edit its `.gitattributes`); delete the file otherwise. Changes to the
+template only affect repos created afterwards. The admin routes refuse to create or
+delete a repo called `template`. Delete it with the REST API or the dashboard if you
+must.
+
+### Create a repo
+
+```
+curl -X POST -H "$ADMIN" -H "Content-Type: application/json" \
+  -d '{"namespace":"<namespace>","name":"cheese","ttl":2592000}' "$HOARD/admin/repos"
+```
+
+The answer (`201`) holds the hoard remote URL and a write token. The token is shown
+only in this answer, never again, and hoard never logs it. Give the user the URL and
+the token over a safe channel. The token is their credential for both Git and LFS.
+
+```
+{ "namespace": "<namespace>", "name": "cheese",
+  "remote": "https://hoard.<your-subdomain>.workers.dev/git/<namespace>/cheese.git",
+  "token": "art_v2_...?expires=...", "token_id": "...", "scope": "write",
+  "expires_at": "..." }
+```
+
+`ttl` is the token lifetime in seconds. It is optional. The default is 2,592,000
+(30 days), the minimum is 60 and the maximum is 31,536,000 (one year). An existing name
+gets `409`. A missing template gets `404` with a hint.
+
+### Mint, list and revoke tokens
+
+```
+# Another token, for rotation or a read-only user (scope "read" or "write"):
+curl -X POST -H "$ADMIN" -H "Content-Type: application/json" \
+  -d '{"scope":"read","ttl":2592000}' "$HOARD/admin/repos/<namespace>/cheese/tokens"
+
+# The repo's tokens (id, scope, state, dates; never the token itself):
+curl -H "$ADMIN" "$HOARD/admin/repos/<namespace>/cheese/tokens"
+
+# Revoke one by id:
+curl -X DELETE -H "$ADMIN" "$HOARD/admin/repos/<namespace>/cheese/tokens/<token id>"
+```
+
+Revocation takes effect at once. hoard first checks that the id belongs to that repo,
+because Artifacts revokes ids across the whole namespace. A revoked token gets `403`,
+not `401`, so the user's git does not ask for a new token by itself. They have to
+remove the old one from their credential helper (see "When your token expires").
+
+### Delete a repo
+
+```
+curl -X DELETE -H "$ADMIN" "$HOARD/admin/repos/<namespace>/cheese"
+```
+
+This deletes the Artifacts repo, then every LFS file under the repo's R2 prefix. It
+cannot be undone. The answer counts the deleted objects. One call deletes at most
+5,000 objects; if `more_objects_remaining` is `true`, run the same command again.
+Repeating it is always safe. Git access ends a few seconds after the call. If anyone
+might still have been pushing, run it once more a minute later to remove any LFS files
+uploaded in those seconds.
+
+### Without the admin routes
+
+`scripts/create-repo.sh` still creates a repo directly (it needs `ACCOUNT_ID` and
+`ARTIFACTS_API_TOKEN` in `.env`):
 
 ```
 TOKEN_FILE=~/private/cheese.token \
@@ -117,13 +208,8 @@ bash scripts/create-repo.sh cheese
 - `TOKEN_FILE` is where the new token is written. It is never printed, and the script
   refuses to overwrite an existing file. On Windows the file is readable by other local
   users, so keep it in a private folder.
-- `TTL` sets the token lifetime in seconds. The default is 2,592,000 (30 days) and the
-  maximum is 31,536,000 (one year).
-- `NAMESPACE` defaults to `ARTIFACTS_NAMESPACE` from `.env`. Namespace names are 2 to 63
-  characters; namespace and repo names start with a letter or digit and may contain
-  letters, digits, `.`, `_` and `-`. hoard limits repo names to 100 characters.
-- The script prints the hoard remote URL. Give the user that URL and the token over a
-  safe channel. The token is their credential for both Git and LFS.
+- `TTL` sets the token lifetime in seconds (default 30 days, maximum one year).
+- `NAMESPACE` defaults to `ARTIFACTS_NAMESPACE` from `.env`.
 
 ### The seeded patterns
 
@@ -172,7 +258,7 @@ and the token would reach R2.
 
 ### Starting from an existing local repo
 
-A repo created by `create-repo.sh` already has a first commit. If you started with
+A new hoard repo already has a first commit. If you started with
 `git init` and push to it, git answers `rejected (fetch first)`. Either:
 
 - copy `seed/gitattributes` into your project as `.gitattributes` before your first
@@ -214,10 +300,13 @@ asks for a new one.
 - Repo size in Artifacts: 1 GB for repos created on or after 2026-09-29. LFS file
   contents are in R2 and do not count.
 - LFS files are separate per repo. A repo created by forking in Artifacts does not see
-  its parent's LFS files, so LFS downloads in a fork fail.
+  its parent's LFS files, so LFS downloads in a fork fail. Repos created through the
+  admin route are forks of the `template` repo, which holds no LFS files, so they are
+  not affected.
 - No LFS file locking. `git lfs lock` is not supported.
-- Nothing is deleted from R2. LFS has no server-side garbage collection, so R2 storage
-  only grows.
+- LFS files are only deleted from R2 when their whole repo is deleted through the admin
+  route. LFS has no server-side garbage collection, so a live repo's R2 storage only
+  grows.
 
 ## Costs
 
@@ -237,6 +326,12 @@ operations in the usage metrics. hoard's access checks on LFS requests do not
 LFS and a standalone LFS server is in `docs/FINDINGS.md`, section G1.
 
 ## Security notes
+
+- `ADMIN_TOKEN` is one shared secret for all admin routes. It is compared in constant
+  time, but anyone who holds it can manage every repo, and calls are not tied to a
+  person. To rotate it, run `npx void secret put ADMIN_TOKEN` and deploy.
+- `ARTIFACTS_API_TOKEN` can manage every Artifacts namespace in the account. Give it
+  Artifacts Edit on this account only, and nothing else.
 
 - Logs show credentials only as their scheme and a short SHA-256 fingerprint, never the
   token.

@@ -1,23 +1,24 @@
 #!/usr/bin/env bash
 # B2 integration test: real git and git-lfs against a fresh throwaway repo, through hoard.
-# Manual only, never run in CI. Creates its own repo with scripts/create-repo.sh and mints
-# its own short-lived tokens, so it does not use ARTIFACTS_TOKEN from .env. Deletes the
-# repo and its R2 objects at the end unless KEEP=1.
+# Manual only, never run in CI. Creates its own repo and mints its own short-lived tokens
+# through hoard's admin routes (B7), so it does not use ARTIFACTS_TOKEN from .env. Deletes
+# the repo and its R2 objects through the admin route at the end unless KEEP=1.
 #
 #   PROXY=https://hoard.<subdomain>.workers.dev bash scripts/b2-integration.sh
 #
-# Needs .env (ACCOUNT_ID, ARTIFACTS_NAMESPACE, R2_*) and wrangler logged in with
-# Artifacts write access. BIG_MB sets the large file size (default 50).
+# Needs .env (ACCOUNT_ID, ARTIFACTS_NAMESPACE, R2_*, and ADMIN_TOKEN with the same value
+# as the hoard under test) and the namespace's template repo (README, "Admin routes").
+# BIG_MB sets the large file size (default 50).
 
 set -u
 
 cd "$(dirname "$0")/.."
-PROJECT_DIR="$(pwd)"
 set -a
 . ./.env
 set +a
 
 : "${PROXY:?set PROXY}"
+: "${ADMIN_TOKEN:?set ADMIN_TOKEN in .env, the same value as the hoard under test}"
 NAMESPACE="${ARTIFACTS_NAMESPACE:?set ARTIFACTS_NAMESPACE in .env}"
 REPO="lfsx-test-b2-$(date +%s)"
 BIG_MB="${BIG_MB:-50}"
@@ -39,6 +40,7 @@ export GIT_ASKPASS="$WORK/no-askpass" SSH_ASKPASS="$WORK/no-askpass"
 pass=0
 fail=0
 STORED_OIDS=()
+REPO_DELETED=0
 
 redact() {
   sed -E -e "s/$ACCOUNT_ID/<account>/g" \
@@ -62,22 +64,48 @@ cleanup() {
   if [ "${KEEP:-0}" = "1" ]; then
     say "KEEP=1: leaving $NAMESPACE/$REPO and its R2 objects in place"
   else
-    say "-- cleanup: deleting $NAMESPACE/$REPO and its R2 objects"
-    for oid in "${STORED_OIDS[@]}"; do
-      curl -s -o /dev/null -X DELETE --aws-sigv4 "aws:amz:auto:s3" \
-        --user "$R2_ACCESS_KEY:$R2_SECRET_ACCESS_KEY" "$R2_PREFIX/$oid"
-    done
-    (cd "$WORK" && CLOUDFLARE_ACCOUNT_ID="$ACCOUNT_ID" timeout 120 npx --yes wrangler@4.158.0 \
-      artifacts repos delete "$REPO" --namespace "$NAMESPACE" --force >/dev/null 2>&1) &&
-      say "    repo deleted" || say "    repo delete FAILED; remove $NAMESPACE/$REPO by hand"
+    if [ "$REPO_DELETED" != "1" ]; then
+      # The run stopped before step 10; delete through the admin route anyway.
+      say "-- cleanup: deleting $NAMESPACE/$REPO and its R2 objects"
+      if [ "$(admin DELETE "/admin/repos/$NAMESPACE/$REPO")" = "200" ]; then
+        say "    deleted"
+      else
+        say "    delete FAILED; remove $NAMESPACE/$REPO and R2 prefix $NAMESPACE/$REPO/ by hand"
+      fi
+    fi
   fi
   rm -rf "$WORK"
 }
 trap cleanup EXIT
 
-wrangler_json() {
-  (cd "$WORK" && CLOUDFLARE_ACCOUNT_ID="$ACCOUNT_ID" timeout 120 npx --yes wrangler@4.158.0 "$@" --json 2>/dev/null) |
-    node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s.slice(s.indexOf("{")));console.log((j.result??j).plaintext??"")})'
+# Calls an admin route and prints the HTTP status. The body (which may hold a freshly
+# minted token) stays in $WORK/admin.json, inside the work folder that cleanup deletes.
+admin() {
+  local method="$1" path="$2" body="${3:-}"
+  if [ -n "$body" ]; then
+    curl -s -m 120 -o "$WORK/admin.json" -w '%{http_code}' -X "$method" \
+      -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" -d "$body" \
+      "$PROXY$path"
+  else
+    curl -s -m 120 -o "$WORK/admin.json" -w '%{http_code}' -X "$method" \
+      -H "Authorization: Bearer $ADMIN_TOKEN" "$PROXY$path"
+  fi
+}
+# Reads one top-level field of the last admin answer.
+admin_field() {
+  node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const v=j[process.argv[2]];console.log(v===undefined?"":v)' \
+    "$WORK/admin.json" "$1"
+}
+# The state of one token in the last token listing, or "missing".
+token_state() {
+  node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const t=(j.tokens||[]).find(t=>t.id===process.argv[2]);console.log(t?t.state:"missing")' \
+    "$WORK/admin.json" "$1"
+}
+# Mints a token through the admin route and prints it. Arguments: scope, ttl in seconds.
+# The token's id stays readable with `admin_field token_id`.
+mint() {
+  [ "$(admin POST "/admin/repos/$NAMESPACE/$REPO/tokens" "{\"scope\":\"$1\",\"ttl\":$2}")" = "201" ] &&
+    admin_field token
 }
 
 # A credential store file per token, as a real user's helper would hold it.
@@ -106,14 +134,29 @@ r2_size() {
 
 say "== B2 integration test: $REMOTE, large file $BIG_MB MB"
 
-say "-- setup: create and seed $REPO with scripts/create-repo.sh"
-TOKEN_FILE="$WORK/write.token" TTL=3600 PROXY="$PROXY" NAMESPACE="$NAMESPACE" \
-  bash "$PROJECT_DIR/scripts/create-repo.sh" "$REPO" >"$WORK/create.log" 2>&1
-check $? "repo created and seeded"
-WRITE_TOKEN="$(tr -d '\r\n' <"$WORK/write.token")"
-READ_TOKEN="$(wrangler_json artifacts repos issue-token "$REPO" --namespace "$NAMESPACE" --scope read --ttl 900)"
+say "-- 0: admin routes (B7): refusals"
+r="$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{}' "$PROXY/admin/repos")"
+[ "$r" = "401" ]
+check $? "no admin token: 401 (got $r)"
+r="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer wrong-admin-token" \
+  -d '{}' "$PROXY/admin/repos")"
+[ "$r" = "401" ]
+check $? "wrong admin token: 401 (got $r)"
+r="$(admin POST /admin/repos "{\"namespace\":\"$NAMESPACE\",\"name\":\"template\"}")"
+[ "$r" = "400" ]
+check $? "the reserved template name: 400 (got $r)"
+
+say "-- setup: create $REPO from the template through POST /admin/repos"
+r="$(admin POST /admin/repos "{\"namespace\":\"$NAMESPACE\",\"name\":\"$REPO\",\"ttl\":3600}")"
+[ "$r" = "201" ] && [ "$(admin_field remote)" = "$REMOTE" ] && [ "$(admin_field scope)" = "write" ]
+check $? "repo created: 201, hoard remote, write token (got $r)"
+WRITE_TOKEN="$(admin_field token)"
+r="$(admin POST /admin/repos "{\"namespace\":\"$NAMESPACE\",\"name\":\"$REPO\"}")"
+[ "$r" = "409" ]
+check $? "creating it again: 409 (got $r)"
+READ_TOKEN="$(mint read 900)"
 [ -n "$READ_TOKEN" ]
-check $? "read token minted (15 minutes)"
+check $? "read token minted through the admin route (15 minutes)"
 credentials_for "$WRITE_TOKEN" writer
 credentials_for "$READ_TOKEN" reader
 credentials_for "art_v2_x_not-a-real-token" stranger
@@ -229,7 +272,7 @@ check $? "write token, receive-pack: 200"
 check $? "unknown token: 401"
 
 say "-- 8: an expired token gets 401 from hoard, and git asks for a new one (B6)"
-SHORT_TOKEN="$(wrangler_json artifacts repos issue-token "$REPO" --namespace "$NAMESPACE" --scope read --ttl 60)"
+SHORT_TOKEN="$(mint read 60)"
 [ -n "$SHORT_TOKEN" ]
 check $? "60 second read token minted"
 credentials_for "$SHORT_TOKEN" short
@@ -277,6 +320,67 @@ credentials_for "$SHORT_TOKEN" short
 g_short -C "$WORK/eight" lfs pull >"$WORK/lfs8.log" 2>&1
 [ $? -ne 0 ] && grep -qx erase "$HELPER_LOG" && grep -qx get "$HELPER_LOG"
 check $? "git lfs pull: erases the token and asks for a new one in the same run (helper log: $(tr '\n' ' ' <"$HELPER_LOG"))"
+
+say "-- 9: revoke a token through the admin route (B7); hoard refuses it at once"
+REVOKE_TOKEN="$(mint read 600)"
+REVOKE_ID="$(admin_field token_id)"
+[ -n "$REVOKE_TOKEN" ] && [ -n "$REVOKE_ID" ]
+check $? "read token minted for revocation"
+# Prints hoard's status for info/refs and for an LFS batch with a token, e.g. "200 200".
+hoard_status() {
+  local git lfs
+  git="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $1" \
+    "$REMOTE/info/refs?service=git-upload-pack")"
+  lfs="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $1" \
+    -H "Content-Type: application/vnd.git-lfs+json" \
+    -d "{\"operation\":\"download\",\"objects\":[{\"oid\":\"$BIG_OID\",\"size\":1}]}" \
+    "$LFS/objects/batch")"
+  echo "$git $lfs"
+}
+r="$(hoard_status "$REVOKE_TOKEN")"
+[ "$r" = "200 200" ]
+check $? "before revoking: git 200, LFS 200 (got $r)"
+admin GET "/admin/repos/$NAMESPACE/$REPO/tokens" >/dev/null
+[ "$(token_state "$REVOKE_ID")" = "active" ]
+check $? "GET .../tokens lists it as active"
+r="$(admin DELETE "/admin/repos/$NAMESPACE/$REPO/tokens/0000000000000000")"
+[ "$r" = "404" ]
+check $? "revoking an id that is not this repo's: 404 (got $r)"
+r="$(admin DELETE "/admin/repos/$NAMESPACE/$REPO/tokens/$REVOKE_ID")"
+[ "$r" = "200" ]
+check $? "DELETE .../tokens/<id>: 200 (got $r)"
+r="$(hoard_status "$REVOKE_TOKEN")"
+[ "$r" = "403 403" ]
+check $? "right after revoking: git 403, LFS 403 (got $r)"
+admin GET "/admin/repos/$NAMESPACE/$REPO/tokens" >/dev/null
+[ "$(token_state "$REVOKE_ID")" = "revoked" ]
+check $? "GET .../tokens lists it as revoked"
+
+say "-- 10: delete the repo through the admin route (B7)"
+r="$(admin DELETE "/admin/repos/$NAMESPACE/$REPO")"
+DELETED_COUNT="$(admin_field objects_deleted)"
+[ "$r" = "200" ] && [ "$(admin_field more_objects_remaining)" = "false" ] &&
+  [ "${DELETED_COUNT:-0}" -ge "${#STORED_OIDS[@]}" ]
+check $? "DELETE /admin/repos/...: 200, ${DELETED_COUNT:-?} R2 objects deleted (got $r)"
+[ "$r" = "200" ] && REPO_DELETED=1
+left=0
+for oid in "${STORED_OIDS[@]}"; do
+  [ "$(r2_size "$oid" | cut -d' ' -f1)" = "404" ] || left=$((left + 1))
+done
+[ "$left" -eq 0 ]
+check $? "R2 no longer holds the repo's objects ($left left)"
+# Artifacts' delete answers 202 and the Git endpoint follows a few seconds later
+# (FINDINGS B7: under 5 seconds), so poll for up to 30 seconds.
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+  r="$(probe git-upload-pack "$WRITE_TOKEN")"
+  [ "$r" != "200" ] && break
+  sleep 2
+done
+[ "$r" != "200" ]
+check $? "Artifacts stops serving the repo within 30 seconds (info/refs: $r)"
+r="$(admin DELETE "/admin/repos/$NAMESPACE/$REPO")"
+[ "$r" = "200" ] && [ "$(admin_field objects_deleted)" = "0" ]
+check $? "deleting it again is harmless: 200, 0 objects (got $r)"
 
 say "== $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

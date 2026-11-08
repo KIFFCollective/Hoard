@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Creates an Artifacts repo for hoard, seeded with seed/gitattributes, and mints a write
 # token for it. Run by the operator (roadmap R6, option 3: no Worker code involved).
+# Since B7 the admin route POST /admin/repos is the usual way to create repos; this
+# script stays as the fallback, and is how each namespace's `template` repo is made
+# (README, "Admin routes").
 #
 #   TOKEN_FILE=~/cheese.token bash scripts/create-repo.sh cheese
 #
@@ -13,7 +16,8 @@
 #               set, the seed commit is pushed through hoard and the printed remote is
 #               the hoard URL. Otherwise it is pushed to Artifacts directly.
 #
-# Needs wrangler logged in with Artifacts write access (it runs through npx).
+# Needs ACCOUNT_ID and ARTIFACTS_API_TOKEN (a Cloudflare API token with Artifacts Edit) in
+# .env or the environment. It calls the Artifacts REST API with curl and node.
 
 set -eu
 
@@ -44,37 +48,47 @@ echo "$NAMESPACE" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]{1,62}$' ||
 [ -n "$TOKEN_FILE" ] || fail "set TOKEN_FILE to the path where the token should be written"
 [ ! -e "$TOKEN_FILE" ] || fail "$TOKEN_FILE already exists; refusing to overwrite it"
 [ -n "${ACCOUNT_ID:-}" ] || fail "set ACCOUNT_ID (in .env or the environment)"
+[ -n "${ARTIFACTS_API_TOKEN:-}" ] || fail "set ARTIFACTS_API_TOKEN (in .env or the environment)"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-# Runs wrangler from an empty folder, so it does not load the project .env.
-wrangler() {
-  (cd "$WORK" && CLOUDFLARE_ACCOUNT_ID="$ACCOUNT_ID" npx --yes wrangler@4.158.0 "$@")
+API="https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/artifacts/namespaces/$NAMESPACE"
+
+# POSTs JSON to the Artifacts REST API and prints the answer. The API token goes to curl
+# on stdin (-K -), so it never appears in the process list.
+api_post() {
+  printf 'header = "Authorization: Bearer %s"\n' "$ARTIFACTS_API_TOKEN" |
+    curl -s -m 120 -K - -X POST -H "Content-Type: application/json" -d "$2" "$API$1"
 }
-# Reads one field from wrangler's JSON output (which may follow other text).
+# Reads one field of the answer's `result`, or prints nothing.
 json_field() {
   node -e '
     let s = "";
     process.stdin.on("data", (d) => (s += d)).on("end", () => {
-      const j = JSON.parse(s.slice(s.indexOf("{")));
-      const r = j.result ?? j;
-      console.log(r[process.argv[1]] ?? "");
+      try { console.log(JSON.parse(s).result?.[process.argv[1]] ?? ""); } catch { console.log(""); }
     });' "$1"
+}
+# The first error message of a failed answer (these never contain tokens).
+json_error() {
+  node -e '
+    let s = "";
+    process.stdin.on("data", (d) => (s += d)).on("end", () => {
+      try { console.log(JSON.parse(s).errors?.[0]?.message ?? "no error message"); }
+      catch { console.log("answer was not JSON"); }
+    });'
 }
 
 echo "Creating repo $NAMESPACE/$REPO"
-created="$(wrangler artifacts repos create "$REPO" --namespace "$NAMESPACE" \
-  --default-branch main --json 2>&1)" || fail "repo creation failed: $(echo "$created" | tail -3)"
+created="$(api_post /repos "{\"name\":\"$REPO\",\"default_branch\":\"main\"}")"
 ARTIFACTS_URL="$(echo "$created" | json_field remote)"
-[ -n "$ARTIFACTS_URL" ] || fail "no remote URL in the create response"
+[ -n "$ARTIFACTS_URL" ] || fail "repo creation failed: $(echo "$created" | json_error)"
 
 echo "Minting a write token (ttl $TTL seconds)"
-minted="$(wrangler artifacts repos issue-token "$REPO" --namespace "$NAMESPACE" \
-  --scope write --ttl "$TTL" --json 2>&1)" || fail "token minting failed"
+minted="$(api_post /tokens "{\"repo\":\"$REPO\",\"scope\":\"write\",\"ttl\":$TTL}")"
 TOKEN="$(echo "$minted" | json_field plaintext)"
 EXPIRES="$(echo "$minted" | json_field expires_at)"
-[ -n "$TOKEN" ] || fail "no token in the issue-token response"
+[ -n "$TOKEN" ] || fail "token minting failed: $(echo "$minted" | json_error)"
 # umask makes the file private on Linux and macOS. On Windows (NTFS through Git Bash) it
 # has no effect, so keep TOKEN_FILE in a folder only you can read.
 (umask 077 && printf '%s\n' "$TOKEN" >"$TOKEN_FILE")

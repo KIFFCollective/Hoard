@@ -27,9 +27,14 @@ export function objectKey(namespace: string, repo: string, oid: string): string 
 // The S3 API URL of an object. Presigned URLs only work on this domain, not on custom
 // domains (SPEC 5.2).
 export function objectUrl(settings: R2Settings, key: string): URL {
+  return new URL(`${bucketUrl(settings)}/${key}`);
+}
+
+// The S3 API URL of the bucket itself, used for listing.
+export function bucketUrl(settings: R2Settings): string {
   const accountId = checkAccountId(settings.accountId);
   const bucket = checkBucketName(settings.bucket);
-  return new URL(`https://${accountId}.r2.cloudflarestorage.com/${bucket}/${key}`);
+  return `https://${accountId}.r2.cloudflarestorage.com/${bucket}`;
 }
 
 // An LFS oid is the hex SHA-256 of the content. S3 checksum headers want the same hash as
@@ -63,6 +68,59 @@ export async function presignUrl(
   const request = new Request(url, { method, headers: signedHeaders });
   const signed = await awsClient(settings).sign(request, { aws: { signQuery: true } });
   return signed.url;
+}
+
+// The prefix that holds every object of one repo, ending with "/" so that repo "cheese"
+// never matches the objects of repo "cheese.old".
+export function repoPrefix(namespace: string, repo: string): string {
+  return `${namespace}/${repo}/`;
+}
+
+export interface ObjectListPage {
+  keys: string[];
+  // Pass to the next call to continue the listing; null when this was the last page.
+  nextContinuationToken: string | null;
+}
+
+// Pulls the text of every <tag>...</tag> out of an S3 XML answer. Workers have no
+// DOMParser, and the two tags hoard reads never contain nested elements.
+function xmlValues(xml: string, tag: string): string[] {
+  const values: string[] = [];
+  const pattern = new RegExp(`<${tag}>([^<]*)</${tag}>`, "g");
+  for (const match of xml.matchAll(pattern)) values.push(match[1] ?? "");
+  return values;
+}
+
+// Lists up to 1,000 object keys under a prefix (S3 ListObjectsV2). Keys come back as XML
+// text, so `&`, `<` and the like would be escaped; hoard's own keys only ever contain
+// names checked by names.ts, "/" and hex oids, and callers skip anything else.
+export async function listObjectKeys(
+  settings: R2Settings,
+  prefix: string,
+  continuationToken: string | null = null,
+): Promise<ObjectListPage> {
+  const url = new URL(bucketUrl(settings));
+  url.searchParams.set("list-type", "2");
+  url.searchParams.set("prefix", prefix);
+  if (continuationToken !== null) url.searchParams.set("continuation-token", continuationToken);
+
+  const response = await awsClient(settings).fetch(url.toString());
+  if (!response.ok) throw new Error(`R2 list failed with status ${response.status}`);
+  const xml = await response.text();
+  const truncated = xmlValues(xml, "IsTruncated")[0] === "true";
+  return {
+    keys: xmlValues(xml, "Key"),
+    nextContinuationToken: truncated ? (xmlValues(xml, "NextContinuationToken")[0] ?? null) : null,
+  };
+}
+
+// Deletes one object. R2 answers 204 whether or not the object existed (B7 probe), and
+// deletes are free operations.
+export async function deleteObject(settings: R2Settings, key: string): Promise<void> {
+  const response = await awsClient(settings).fetch(objectUrl(settings, key).toString(), {
+    method: "DELETE",
+  });
+  if (!response.ok) throw new Error(`R2 DELETE failed with status ${response.status}`);
 }
 
 // Returns the stored size of an object in bytes, or null when it does not exist.

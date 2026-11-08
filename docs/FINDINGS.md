@@ -9,19 +9,21 @@ HTTP status codes and response bodies. Redact `Authorization` headers, tokens an
 
 Everything created for the experiment, so it can be deleted. Prefix `lfsx-test-`.
 
-| Resource         | Kind                                                                                                                                                                                                                                   | Created    | Removal command                                                                                                |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------- |
-| `hoard`          | Worker on `hoard.<subdomain>.workers.dev`, with secrets `ACCOUNT_ID`, `R2_LFS_BUCKET`, `R2_ACCESS_KEY`, `R2_SECRET_ACCESS_KEY`; R3 and R4 spike code                                                                                   | 2026-11-06 | `npx void project delete` (check the docs first). Not prefixed `lfsx-test-`, because it is the project Worker. |
-| `test/test`      | Artifacts repo (namespace `test`, repo `test`), holds R2 to R5 test data, about 100 MiB                                                                                                                                                | 2026-11-06 | TODO: record command. Name predates the `lfsx-test-` prefix rule.                                              |
-| `lfsx-test`      | R2 bucket (created by the maintainer), holds R4 and R6 objects under `test/<repo>/<oid>`, about 216 MB                                                                                                                                 | 2026-11-06 | Empty it, then `npx wrangler r2 bucket delete lfsx-test` (check first).                                        |
-| `lfsx-test-seed` | Artifacts repo (namespace `test`) created by `scripts/create-repo.sh` in R6: seed commit plus two LFS pointers                                                                                                                         | 2026-11-07 | `npx wrangler artifacts repos delete lfsx-test-seed --namespace test`                                          |
-| R6 token         | Write token for `lfsx-test-seed`, 2 days (expires 2026-11-09), in a scratchpad file outside the repo, never printed                                                                                                                    | 2026-11-07 | Expires on its own; the scratchpad is temporary.                                                               |
-| B1 token         | Read token for `test/test`, 10 minutes, minted by `scripts/b1-checks.sh`, never printed                                                                                                                                                | 2026-11-07 | Expired on its own.                                                                                            |
-| R2 API token     | S3 key pair with access to `lfsx-test` only (403 on other buckets), in `.env` and as Worker secrets                                                                                                                                    | 2026-11-06 | Revoke in the dashboard (R2, Manage API tokens), then remove the Worker secrets.                               |
-| B5 probe token   | Read token for `test/lfsx-test-seed`, 10 minutes, minted by `scripts/b5-probe.sh`, never printed or stored. The B2 run's repo `lfsx-test-b2-1794058898` was deleted by its script.                                                     | 2026-11-07 | Expires on its own.                                                                                            |
-| B6 test tokens   | Per B2 run: write (1 hour), read (15 minutes) and read (60 seconds) for its `lfsx-test-b2-*` repo, never printed. Repos `lfsx-test-b2-1794059991` (local run) and `lfsx-test-b2-1794061138` (deployed run) were deleted by the script. | 2026-11-07 | Expire on their own.                                                                                           |
-| R7 spike repos   | `lfsx-test-r7-parent`, `-bfork`, `-rfork`, `-p2`, `-f2` in namespace `test`, plus their tokens (24 hour write tokens from create and fork, short read tokens). All repos deleted by the spike; two read tokens revoked.                | 2026-11-07 | Repos already deleted. Remaining tokens died with their repos.                                                 |
-| R5 test tokens   | Four Artifacts tokens for `test/test` minted by `scripts/r5-tokens.sh`: read 60 s, read 600 s, write 600 s, read 2 days (expires 2026-11-09). Values never printed or stored.                                                          | 2026-11-07 | They expire on their own. To revoke earlier: dashboard (Artifacts, repo, tokens).                              |
+| Resource         | Kind                                                                                                                                                                                                                                                                                  | Created    | Removal command                                                                                                                                           |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hoard`          | Worker on `hoard.<subdomain>.workers.dev`, with secrets `ACCOUNT_ID`, `R2_LFS_BUCKET`, `R2_ACCESS_KEY`, `R2_SECRET_ACCESS_KEY`; R3 and R4 spike code                                                                                                                                  | 2026-11-06 | `npx void project delete` (check the docs first). Not prefixed `lfsx-test-`, because it is the project Worker.                                            |
+| `test/test`      | Artifacts repo (namespace `test`, repo `test`), holds R2 to R5 test data, about 100 MiB                                                                                                                                                                                               | 2026-11-06 | TODO: record command. Name predates the `lfsx-test-` prefix rule.                                                                                         |
+| `lfsx-test`      | R2 bucket (created by the maintainer), holds R4 and R6 objects under `test/<repo>/<oid>`, about 216 MB                                                                                                                                                                                | 2026-11-06 | Empty it, then `npx wrangler r2 bucket delete lfsx-test` (check first).                                                                                   |
+| `lfsx-test-seed` | Artifacts repo (namespace `test`) created by `scripts/create-repo.sh` in R6: seed commit plus two LFS pointers                                                                                                                                                                        | 2026-11-07 | `npx wrangler artifacts repos delete lfsx-test-seed --namespace test`                                                                                     |
+| R6 token         | Write token for `lfsx-test-seed`, 2 days (expires 2026-11-09), in a scratchpad file outside the repo, never printed                                                                                                                                                                   | 2026-11-07 | Expires on its own; the scratchpad is temporary.                                                                                                          |
+| B1 token         | Read token for `test/test`, 10 minutes, minted by `scripts/b1-checks.sh`, never printed                                                                                                                                                                                               | 2026-11-07 | Expired on its own.                                                                                                                                       |
+| R2 API token     | S3 key pair with access to `lfsx-test` only (403 on other buckets), in `.env` and as Worker secrets                                                                                                                                                                                   | 2026-11-06 | Revoke in the dashboard (R2, Manage API tokens), then remove the Worker secrets.                                                                          |
+| B5 probe token   | Read token for `test/lfsx-test-seed`, 10 minutes, minted by `scripts/b5-probe.sh`, never printed or stored. The B2 run's repo `lfsx-test-b2-1794058898` was deleted by its script.                                                                                                    | 2026-11-07 | Expires on its own.                                                                                                                                       |
+| B6 test tokens   | Per B2 run: write (1 hour), read (15 minutes) and read (60 seconds) for its `lfsx-test-b2-*` repo, never printed. Repos `lfsx-test-b2-1794059991` (local run) and `lfsx-test-b2-1794061138` (deployed run) were deleted by the script.                                                | 2026-11-07 | Expire on their own.                                                                                                                                      |
+| R7 spike repos   | `lfsx-test-r7-parent`, `-bfork`, `-rfork`, `-p2`, `-f2` in namespace `test`, plus their tokens (24 hour write tokens from create and fork, short read tokens). All repos deleted by the spike; two read tokens revoked.                                                               | 2026-11-07 | Repos already deleted. Remaining tokens died with their repos.                                                                                            |
+| `test/template`  | Artifacts repo (namespace `test`): the namespace's template for `POST /admin/repos` (B7), created with `scripts/create-repo.sh template`. Kept on purpose, approved by the maintainer. Its 1 hour write token was written to a scratchpad file and never printed.                     | 2026-11-08 | Keep while namespace `test` is in use. Otherwise delete it with the REST API (`DELETE .../artifacts/namespaces/test/repos/template`) or in the dashboard. |
+| B7 probe repos   | `lfsx-test-b7-<t>-parent`, `-fork` and `lfsx-test-b7-lag-<t>` (REST probes), the integration runs' `lfsx-test-b2-1794127549` and `lfsx-test-b2-1794127697`, all in namespace `test`, and R2 objects under `test/lfsx-test-b7-r2-<t>/`. All deleted by the probes and the admin route. | 2026-11-08 | Already deleted. Their tokens died with the repos.                                                                                                        |
+| R5 test tokens   | Four Artifacts tokens for `test/test` minted by `scripts/r5-tokens.sh`: read 60 s, read 600 s, write 600 s, read 2 days (expires 2026-11-09). Values never printed or stored.                                                                                                         | 2026-11-07 | They expire on their own. To revoke earlier: dashboard (Artifacts, repo, tokens).                                                                         |
 
 ## Wrong assumptions
 
@@ -1263,3 +1265,121 @@ recorded the binding during the attempt and was restored from git.
   measured). The documented limit is 2,000 control-plane requests per 10 seconds per
   namespace (SPEC 5.2), far above an operator's needs. Each create, fork, token mint,
   revoke and delete is one billed operation (B5).
+
+## B7: admin routes, REST API checks
+
+Date: 2026-11-08. Probes: `scripts/b7-rest-probe.ts` (REST forms), `scripts/b7-r2-probe.ts`
+(R2 list and delete with hoard's S3 key), `scripts/b7-delete-lag.ts` (how fast a deleted
+repo stops answering Git). All used `lfsx-test-b7-*` repos in namespace `test`, deleted by
+the probes. API token: the operator's Cloudflare API token with Artifacts Edit
+(`ARTIFACTS_API_TOKEN`). Tokens and the account ID are redacted.
+
+### Sources
+
+- Artifacts REST API page (developers.cloudflare.com/artifacts/api/rest-api/, updated
+  2026-10-22): routes, request bodies and the v4 envelope. Token create:
+  `POST /namespaces/:ns/tokens { repo, scope, ttl }`, ttl 60 to 31,536,000, default 86,400.
+  Token revoke: `DELETE /namespaces/:ns/tokens/:id` (namespace-wide, no repo in the path).
+  Token list: `GET /repos/:name/tokens?state=active|expired|revoked|all`, at most 100 per
+  page.
+- Workers limits page: 10,000 subrequests per invocation on Workers Paid (the default;
+  it can be raised). Each R2 S3 call from the Worker is one subrequest.
+
+### REST results (redacted)
+
+```
+GET  namespace                         200  {"namespace":"test","jurisdiction":"unrestricted","repo_count":2,...}
+POST /repos {name, default_branch}     201  {id, name, description:null, default_branch:"main", remote, token:"<redacted>"}  1551 ms
+POST /repos (same name)                409  errors[0] {code:10201, message:"repo already exists: <name>"}
+POST /repos {name:"-bad/name"}         400  {code:10101, "Invalid repo name: must match /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/"}
+POST /tokens {repo, scope:read, 600}   201  {id:"<16 lowercase alnum>", plaintext:"<redacted>", scope:"read", expires_at}
+POST /tokens ttl 30                    400  {code:10103, "ttl must be between 60 and 31536000 seconds"}
+POST /tokens missing repo              404  {code:10200, "Repository not found"}
+GET  /repos/:name/tokens?state=all     200  [read token active, the create call's 24 hour write token active]
+DELETE /tokens/:id                     200  {id}
+DELETE /tokens/:id again               200  {id}   (revoking twice is accepted)
+DELETE /tokens/0000000000000000        404  {code:10200, "Token not found"}
+GET  tokens after revoke, state=all    200  the read token is now "state":"revoked"
+GET  tokens of a missing repo          404  "Repository not found"
+POST /repos/:parent/fork {name}        201  {..., token:"<redacted>", objects:0}  2954 ms
+POST fork onto an existing name        409  {code:10201}
+POST fork of a missing repo            404  {code:10200, "Repository not found"}
+GET  fork                              200  source:"artifacts:test/<parent>"
+DELETE /repos/:fork                    202  {id}
+GET  fork right after delete           404
+DELETE /repos/:fork again              202  {id}   (deleting a deleted repo is accepted)
+```
+
+### R2 list and delete with hoard's S3 key
+
+```
+PUT  test/lfsx-test-b7-r2-<t>/a, /b                            200, 200
+GET  ?list-type=2&prefix=test/lfsx-test-b7-r2-<t>/&max-keys=1  200, <Key>.../a</Key>, IsTruncated true, NextContinuationToken
+DELETE .../a                                                   204
+DELETE .../a again                                             204   (missing object: still 204)
+DELETE .../b                                                   204
+list after deletes                                             200, KeyCount 0
+```
+
+The existing R2 key pair (Object Read and Write on the bucket) can list a prefix and
+delete objects. No new R2 permission is needed.
+
+### A deleted repo keeps answering Git for a few seconds
+
+`DELETE /repos/:name` answers 202 Accepted. The REST metadata is gone at once, but the
+Git endpoint still served the repo to its existing token right afterwards:
+
+```
+before delete:  upload-pack 200
+delete:         202
++0s   REST get 404   upload-pack 200   receive-pack 200
++5s   REST get 404   upload-pack 403   receive-pack 403
+```
+
+The first local integration run caught this, because its check ran immediately after
+the delete. In this measurement the window was under 5 seconds.
+
+### Integration test (local `vp dev`, real Artifacts and R2)
+
+`scripts/b2-integration.sh` now creates its repo with `POST /admin/repos`, mints its read
+and 60 second tokens through the admin route, and ends with a revocation step and a
+deletion step through the admin route. First run (50 MB file): 45 of 46 passed. The
+failure was the delete window above. After changing that check to poll for up to 30
+seconds: 46 of 46 passed (`BIG_MB=5`). Checked on the way:
+
+- Admin refusals: no token 401, wrong token 401, the reserved name `template` 400.
+- Create through the admin route: 201, the hoard remote, a write token. The fork of
+  `test/template` carries the seeded `.gitattributes` (git-lfs tracks `big.bin` with no
+  `git lfs track`). Creating it again: 409. Minting right after the fork worked; no
+  `FORK_IN_PROGRESS` was seen.
+- Revocation through hoard: git 200 and LFS 200 before; 404 for an id that is not the
+  repo's; 200 to revoke; git 403 and LFS 403 right after; the listing then shows
+  `revoked`.
+- Deletion: 200 with 1 R2 object deleted, R2 HEAD 404 for that object, Artifacts stops
+  serving the repo within the poll, and a second DELETE answers 200 with 0 objects.
+
+### wrangler could not create repos on this account (2026-11-08)
+
+`scripts/create-repo.sh` (then using `wrangler artifacts repos create`) failed with
+`Authentication error [code: 10000]` on `POST .../artifacts/namespaces/test/repos`, while
+the same wrangler login's memberships call succeeded and listed the user as Super
+Administrator. The login can see two accounts. Not investigated further: the script now
+calls the REST API with `ARTIFACTS_API_TOKEN` instead (DECISIONS), and created
+`test/template` that way.
+
+### What it means
+
+- The REST API behaves as documented for every call the admin routes make. Errors use the
+  v4 envelope with useful messages (`repo already exists`, `Repository not found`,
+  `ttl must be between ...`), which hoard passes on for 400, 404 and 409.
+- Token revocation is namespace-wide by id, so hoard checks the id against the repo's
+  token list first. Otherwise `DELETE /admin/repos/a/x/tokens/<id of a token of repo y>`
+  would revoke y's token.
+- Deleting is idempotent on both sides (Artifacts answers 202 for a deleted repo, R2
+  answers 204 for a missing object), so repeating an admin DELETE finishes a partial one.
+- Flagged tradeoff (delete window): for a few seconds after the delete, an existing write
+  token can still push, and git-lfs can still upload. Objects uploaded in that window,
+  after hoard has listed the prefix, stay in R2 as orphans. hoard does not wait or check
+  again (simple over clever). The README tells operators to repeat the DELETE a minute
+  later if anyone may have been pushing. Revoking the repo's tokens first would close the
+  window completely, but costs one Artifacts operation per token.

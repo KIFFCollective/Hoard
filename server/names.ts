@@ -35,6 +35,13 @@ export function checkBucketName(bucket: string): string {
   return bucket;
 }
 
+// An Artifacts token id, as returned when a token is minted or listed. Observed ids are 16
+// lowercase letters and digits (B7 probe); this allows a little more, but never "/" or
+// anything else that could change the REST path it is put into.
+export function isValidTokenId(id: string): boolean {
+  return /^[A-Za-z0-9_-]{1,64}$/.test(id);
+}
+
 // An LFS object ID is a SHA-256 hash: 64 lowercase hex characters.
 export function isValidOid(oid: string): boolean {
   return /^[0-9a-f]{64}$/.test(oid);

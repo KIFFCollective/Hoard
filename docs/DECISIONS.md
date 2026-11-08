@@ -180,3 +180,51 @@ One short entry per non-obvious choice. Newest at the bottom.
   bypassing it with a direct wrangler deploy.
 - 2026-11-07: The first GitHub Actions run of the CI workflow passed on GitHub (confirmed
   by the maintainer), so B5's CI is checked on the real runner, not only in a container.
+- 2026-11-08: Admin authentication (B7, SPEC D6): one `ADMIN_TOKEN` Worker secret, sent as
+  `Authorization: Bearer`, compared in constant time over SHA-256 digests (hand-written
+  loop, because `crypto.subtle.timingSafeEqual` exists in Workers but not in Node, where
+  the tests run). The admin routes answer 503 while the secret is missing or shorter than
+  32 characters. Admin routes never accept Artifacts tokens, and Git and LFS routes never
+  look at `ADMIN_TOKEN`. Flagged tradeoff: one shared secret is simple, but whoever holds
+  it can manage every repo, there is no per-person audit trail, and rotation needs a
+  `void secret put` and a deploy. Cloudflare Access in front of `/admin/` could be added
+  later without changing the routes.
+- 2026-11-08: New repos are forks of a per-namespace repo named `template` (B7), created
+  once by the operator with `scripts/create-repo.sh template` (the maintainer chose the
+  operator over creation on first use). The name is reserved: the admin routes refuse to
+  create or delete it. The fork's own 24 hour write token is ignored and left to expire;
+  hoard mints the token the operator asked for (one extra Artifacts operation per repo).
+  If minting fails after the fork, hoard answers 502 and names the token route to finish
+  with, with no retry or rollback.
+- 2026-11-08: Admin routes (B7): `POST /admin/repos`, `POST` and `GET
+  /admin/repos/:ns/:name/tokens`, `DELETE /admin/repos/:ns/:name/tokens/:id`, `DELETE
+  /admin/repos/:ns/:name`. The `GET` token listing is not in the roadmap list; it was added
+  because the revoke ownership check needs the same call and operators need it to find a
+  token id. Default token lifetime is 30 days, like the script. Artifacts errors 400, 404
+  and 409 pass through with Artifacts' message; 401 or 403 from Artifacts (a bad
+  `ARTIFACTS_API_TOKEN`) and anything else become 502.
+- 2026-11-08: Token revocation checks that the id belongs to the repo in the URL before
+  calling Artifacts, because the REST revoke route is namespace-wide (FINDINGS B7).
+- 2026-11-08: Repo deletion deletes the Artifacts repo first, then the R2 objects under
+  `<ns>/<name>/` (list, then one DELETE per object; only keys of the form
+  `<prefix><64 hex oid>` are deleted, anything else is counted as skipped). At most 5,000
+  objects per call, to stay under the 10,000 subrequest limit; the answer says when more
+  remain, and repeating the call is safe because both deletes are idempotent. Repo first,
+  because the other order could leave a working repo whose LFS files are gone. Flagged
+  tradeoff: Artifacts keeps serving Git for a few seconds after the delete (FINDINGS B7),
+  so a push in that window can leave orphan objects; documented in the README (run the
+  DELETE again) instead of waiting or revoking every token first. No repo depends on a
+  parent's objects yet; B8 must revisit deletion if it adds parent lookup.
+- 2026-11-08: R2 list and delete use the existing aws4fetch S3 path in `presign.ts`, like
+  the existence checks, so hoard keeps one R2 access path. The ListObjectsV2 XML is read
+  with a small regex for `<Key>`, `<IsTruncated>` and `<NextContinuationToken>`, because
+  Workers have no DOMParser and adding an XML parser would be a new dependency. Note:
+  aws4fetch retries 5xx answers with backoff, so an R2 outage makes a delete call slow
+  before it fails with 502.
+- 2026-11-08: `scripts/create-repo.sh` calls the Artifacts REST API with
+  `ARTIFACTS_API_TOKEN` (passed to curl on stdin, so it is not in the process list)
+  instead of wrangler, because the wrangler login was refused with `Authentication error
+  [code: 10000]` for Artifacts writes on this account (FINDINGS B7). It also means
+  operators need one Artifacts credential, not two. `scripts/b2-integration.sh` no longer
+  uses wrangler at all; it creates, re-tokens and deletes its repo through the admin
+  routes.

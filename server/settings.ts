@@ -1,6 +1,7 @@
 // Builds service settings from the Worker's environment (env.ts), so routes stay thin.
 
 import { env } from "void/env";
+import type { AdminSettings } from "./services/admin.ts";
 import type { LfsSettings } from "./services/lfs.ts";
 
 export function lfsSettings(): LfsSettings {
@@ -12,5 +13,13 @@ export function lfsSettings(): LfsSettings {
       secretAccessKey: env.R2_SECRET_ACCESS_KEY,
       bucket: env.R2_LFS_BUCKET,
     },
+  };
+}
+
+export function adminSettings(): AdminSettings {
+  return {
+    adminToken: env.ADMIN_TOKEN,
+    api: { accountId: env.ACCOUNT_ID, apiToken: env.ARTIFACTS_API_TOKEN },
+    r2: lfsSettings().r2,
   };
 }

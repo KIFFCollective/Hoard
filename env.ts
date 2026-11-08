@@ -14,4 +14,13 @@ export default defineEnv({
   R2_LFS_BUCKET: string(),
   R2_ACCESS_KEY: string(),
   R2_SECRET_ACCESS_KEY: string(),
+
+  // Cloudflare API token with Artifacts Edit on this account only. Used by the admin
+  // routes to create, fork and delete repos and to mint and revoke tokens through the
+  // Artifacts REST API (SPEC D9: the Workers binding cannot be deployed through Void yet).
+  ARTIFACTS_API_TOKEN: string(),
+
+  // Shared secret for the /admin/ routes, sent as `Authorization: Bearer <ADMIN_TOKEN>`.
+  // At least 32 characters; generate it with `openssl rand -hex 32` (SPEC D6).
+  ADMIN_TOKEN: string(),
 });
