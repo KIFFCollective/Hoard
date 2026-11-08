@@ -5,17 +5,12 @@ person (accounts, money, decisions).
 
 ## Open now
 
-B5, B6 and R7 are done, and B7 (admin routes) is built and tested locally (46 of 46
-integration checks, 2026-11-08) but not deployed. Next in `docs/roadmap/v2.md` is B8 (fork
+B5, B6, R7 and B7 (admin routes, deployed 2026-11-08, 46 of 46 integration checks
+against production) are done. Next in `docs/roadmap/v2.md` is B8 (fork
 support). Ask before deploys and new resources.
 
-- **[Operator] Set `ADMIN_TOKEN` as a Worker secret, then deploy B7.** Generate it with
-  `openssl rand -hex 32`, run `npx void secret put ADMIN_TOKEN`, and keep a copy where
-  you keep other operator secrets. `void deploy` refuses to run until it exists
-  (`ARTIFACTS_API_TOKEN` is already set). The local `.env` has its own generated value.
-- **[Agent] After the B7 deploy, run the integration test against production**
-  (`PROXY=https://hoard.<subdomain>.workers.dev bash scripts/b2-integration.sh`, with
-  the production `ADMIN_TOKEN` in the environment) and record the result in FINDINGS B7.
+- Note: `scripts/b2-integration.sh` loads `ADMIN_TOKEN` from `.env`, so `.env` must
+  hold the same value as the hoard under test (local and production now match).
 - **[Operator] Create the `template` repo in each namespace you use** with
   `TOKEN_FILE=... NAMESPACE=<ns> bash scripts/create-repo.sh template` (README, "Admin
   routes"). `test/template` already exists.

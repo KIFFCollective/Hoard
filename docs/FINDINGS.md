@@ -22,7 +22,7 @@ Everything created for the experiment, so it can be deleted. Prefix `lfsx-test-`
 | B6 test tokens   | Per B2 run: write (1 hour), read (15 minutes) and read (60 seconds) for its `lfsx-test-b2-*` repo, never printed. Repos `lfsx-test-b2-1794059991` (local run) and `lfsx-test-b2-1794061138` (deployed run) were deleted by the script.                                                | 2026-11-07 | Expire on their own.                                                                                                                                      |
 | R7 spike repos   | `lfsx-test-r7-parent`, `-bfork`, `-rfork`, `-p2`, `-f2` in namespace `test`, plus their tokens (24 hour write tokens from create and fork, short read tokens). All repos deleted by the spike; two read tokens revoked.                                                               | 2026-11-07 | Repos already deleted. Remaining tokens died with their repos.                                                                                            |
 | `test/template`  | Artifacts repo (namespace `test`): the namespace's template for `POST /admin/repos` (B7), created with `scripts/create-repo.sh template`. Kept on purpose, approved by the maintainer. Its 1 hour write token was written to a scratchpad file and never printed.                     | 2026-11-08 | Keep while namespace `test` is in use. Otherwise delete it with the REST API (`DELETE .../artifacts/namespaces/test/repos/template`) or in the dashboard. |
-| B7 probe repos   | `lfsx-test-b7-<t>-parent`, `-fork` and `lfsx-test-b7-lag-<t>` (REST probes), the integration runs' `lfsx-test-b2-1794127549` and `lfsx-test-b2-1794127697`, all in namespace `test`, and R2 objects under `test/lfsx-test-b7-r2-<t>/`. All deleted by the probes and the admin route. | 2026-11-08 | Already deleted. Their tokens died with the repos.                                                                                                        |
+| B7 probe repos   | `lfsx-test-b7-<t>-parent`, `-fork` and `lfsx-test-b7-lag-<t>` (REST probes), the integration runs' `lfsx-test-b2-1794127549`, `lfsx-test-b2-1794127697` (local) and `lfsx-test-b2-1794137514` (deployed; `-1794137329` was refused before creation), all in namespace `test`, and R2 objects under `test/lfsx-test-b7-r2-<t>/`. All deleted by the probes and the admin route. | 2026-11-08 | Already deleted. Their tokens died with the repos.                                                                                                        |
 | R5 test tokens   | Four Artifacts tokens for `test/test` minted by `scripts/r5-tokens.sh`: read 60 s, read 600 s, write 600 s, read 2 days (expires 2026-11-09). Values never printed or stored.                                                                                                         | 2026-11-07 | They expire on their own. To revoke earlier: dashboard (Artifacts, repo, tokens).                                                                         |
 
 ## Wrong assumptions
@@ -1357,6 +1357,21 @@ seconds: 46 of 46 passed (`BIG_MB=5`). Checked on the way:
   `revoked`.
 - Deletion: 200 with 1 R2 object deleted, R2 HEAD 404 for that object, Artifacts stops
   serving the repo within the poll, and a second DELETE answers 200 with 0 objects.
+
+### Integration test against the deployed hoard (2026-11-08)
+
+After `void deploy` with `ADMIN_TOKEN` and `ARTIFACTS_API_TOKEN` set as Worker secrets,
+`PROXY=https://hoard.<subdomain>.workers.dev BIG_MB=5 bash scripts/b2-integration.sh`:
+46 of 46 passed, including every admin step (refusals, create and 409, minting,
+revocation with the ownership check, deletion with 1 R2 object removed and a harmless
+second delete). Artifacts stopped serving the deleted repo within the 30 second poll
+(info/refs 403).
+
+A first deployed run failed 35 of 46 because the `ADMIN_TOKEN` in the local `.env`
+(which the script loads) was not the Worker's value: every authenticated admin call got
+401, so no repo was created and nothing needed cleaning up. Fixed by syncing the two
+values. The script keeps running after a failed setup, so one setup failure shows as
+many failed checks.
 
 ### wrangler could not create repos on this account (2026-11-08)
 
