@@ -29,13 +29,9 @@ support). Ask before deploys and new resources.
   for Artifacts now.
 - **[Agent] Bump the pinned action SHAs** in `.github/workflows/ci.yml` together with
   their tag comments when new releases come out (`git ls-remote --tags`).
-
 - **[Agent] Drop the `@esbuild-kit/core-utils` esbuild override** once drizzle-kit
   stops depending on `@esbuild-kit/esm-loader`. Check at each Void upgrade with
   `npm ls esbuild`.
-- **[Agent] Recheck `Temporal`** at each compatibility date bump. It is missing locally
-  and deployed (2026-11-06). hoard only needs plain seconds for `expires_in`, so this
-  blocks nothing.
 - **[Agent] Rerun `scripts/b2-integration.sh`** after deploys that touch the LFS or
   passthrough code, and after Artifacts announces changes (it includes the token
   contract check from FINDINGS R5).
@@ -56,9 +52,3 @@ should keep this list accurate but not raise these items in summaries or ask abo
   1.5.0, hono 4.13.17), the `.cloudflare/` build output, the esbuild override, and the
   need for `cloudflare.workers_dev: true` on a first deploy (see DECISIONS 2026-11-06),
   then pull it into this project. The local copy still says Void 1.4.0.
-- **[Operator] Remove `R2_TOKEN` from `.env`.** hoard never reads it; presigning uses the
-  S3 key pair.
-- **[Operator] `ARTIFACTS_TOKEN` in `.env`** is the 24 hour initial token and expires
-  2026-11-07. Only `scripts/r3-smoke.sh`, `r4-smoke.sh`, `r2-limits.sh`, `r5-tokens.sh`
-  and `b1-checks.sh` use it. `scripts/b2-integration.sh` mints its own tokens. Replace it
-  only if those older scripts are needed again.

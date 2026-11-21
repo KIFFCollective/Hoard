@@ -278,8 +278,6 @@ What it means:
   (seen as `requestContentLength":"4"`), then the real push. Both returned 200.
 - `POST .../info/lfs/locks/verify` appears in the Cloudflare request log before each
   LFS push and gets the proxy's 404. Same as locally.
-- `Temporal` is missing on the deployed Worker as well as locally. The Workers
-  compatibility flag docs do not mention it, so it is not available yet.
 - `void.lock.json` records compatibility date 2026-02-24 (Void's built-in default),
   while the built Worker config uses 2026-11-01 from `void.config.ts`. The deployed
   Worker follows the build. Minor mismatch; noted in `docs/ISSUES.md`.

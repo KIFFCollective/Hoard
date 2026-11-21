@@ -33,8 +33,6 @@ One short entry per non-obvious choice. Newest at the bottom.
 - 2026-11-06: Scaffold uses Void 1.4.0, Vite+ 1.4.0, TypeScript 7.0.2 and hono 4.13.13,
   pinned exactly. zod is left out until B1 needs body validation. Checked: `vp check`,
   `vp test` (3 tests), `vp build`, and `GET /api/health` on `vp dev`.
-- 2026-11-06: `Temporal` is missing in local dev (workerd, compatibility date
-  2026-11-01). Accepted for now, since hoard has no date logic. Recheck when deployed.
 - 2026-11-06: The local `.env` holds the client-side Artifacts token, and Void copies
   `.env` into the local Worker's dev vars. That is acceptable locally; `void deploy`
   never uploads `.env` (Void env-vars guide). `env.ts` declares no server values yet.
