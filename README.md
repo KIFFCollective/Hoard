@@ -6,6 +6,37 @@ standard `git` and `git-lfs` clients. It is a Cloudflare Worker that sits in fro
 Artifacts. Git traffic passes through to Artifacts unchanged, and Git LFS traffic is
 answered by hoard, which stores the file contents in R2.
 
+```mermaid
+graph LR;
+
+subgraph Regular Git Commands;
+A[Git Operations]
+B[Git LFS Operations]
+end;
+
+A-->W;
+B-->W;
+
+W[Hoard Worker]
+
+ART[Cloudflare Artifacts]
+R2[Cloudflare R2]
+
+W-->ART
+W-->R2
+
+```
+
+## Status
+> [!CAUTION]
+> EXPERIMENTAL, Unfinished.
+
+Hoard is a cool idea, but we're unsure if we're going to finish it. We're releasing it now because we're trying to build in public. Share what we're looking at etc. A full Human pass is planned before initial release.
+
+Use at your own caution. And yes its AGPL.
+
+## Usage
+
 ```
 git clone https://<hoard-host>/git/<namespace>/cheese.git
 cd cheese
@@ -367,3 +398,9 @@ Project documents are in `docs/`: `SPEC.md` (design), `roadmap/` (milestones),
 
 GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`). See
 [LICENSE.md](LICENSE.md).
+
+## AI
+
+- Specification written by Humans. 
+- Code, Code Review, Spec Review, Documentation, Research written by AI, reviewed and edited by Humans.
+- Claude Opus 5.5
