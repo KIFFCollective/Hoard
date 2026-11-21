@@ -7,8 +7,8 @@ ordinary git commands and never see the split.
 Status: v1 released as `v0.1.0` (2026-11-07). Phase 1 research passed the go/no-go gate
 G1 (`docs/FINDINGS.md`, G1), scoped to small teams with operator-managed repos and the
 conditions listed there. v2 is under way in `docs/roadmap/v2.md`: CI and the cost check
-(B5), expired-token handling (B6), the Artifacts binding spike (R7) and admin routes for
-repo management (B7) are done; next are fork support and garbage collection.
+(B5), expired-token handling (B6), the Artifacts binding spike (R7), admin routes for
+repo management (B7) and fork support (B8) are done; next is garbage collection.
 
 ## 1. Goal
 
@@ -74,8 +74,8 @@ git / git-lfs client
         |-- .../info/lfs/objects/batch   -> LFS handler: access check with Artifacts,
         |                                   HEAD in R2, presigned R2 URLs
         |-- .../info/lfs/locks/verify    -> "no locks"
-        |-- /admin/repos/...             -> operator repo management (B7): ADMIN_TOKEN,
-        |                                   Artifacts REST API, R2 prefix deletion
+        |-- /admin/repos/...             -> operator repo management (B7, B8): ADMIN_TOKEN,
+        |                                   Artifacts REST API, R2 prefix copy and deletion
         |
         `-- everything else (info/refs, git-upload-pack, git-receive-pack)
                                          -> streamed passthrough to Artifacts
@@ -89,7 +89,9 @@ proxy, LFS discovery needs no configuration. The client also sends the same cred
 to the LFS routes that it used for Git, because both are on the same host (observed in
 R1 against Artifacts directly, and through the deployed proxy in R3).
 
-R2 keys are `<namespace>/<repo>/<oid>`, so objects are isolated per repo.
+R2 keys are `<namespace>/<repo>/<oid>`, so objects are isolated per repo. A fork gets
+its own copies of its parent's objects (B8); hoard never reads another repo's prefix
+when serving a repo.
 
 Fallback if the passthrough fails (R3): a standalone LFS server plus a committed
 `.lfsconfig` pointing at it. This loses goals 1 and 2. It is roadmap milestone F1.
@@ -251,7 +253,7 @@ These add to `AGENTS.md` and TECH_STACK section 2.
 | D4  | How new repos get the seeded `.gitattributes`. Decided: operator script `scripts/create-repo.sh` (R6).                                  | R6         |
 | D5  | Garbage collection of unreferenced LFS objects: never delete, delete with the repo, or mark and sweep with a grace period               | R8 (v2)    |
 | D6  | Admin authentication for `/admin/` routes. Decided: one `ADMIN_TOKEN` secret (32+ characters), Bearer, constant-time compare (B7)       | B7 (v2)    |
-| D7  | Fork support: copy objects on hoard-made forks, and/or look up the parent on a miss. R7: `source` is `artifacts:<ns>/<parent>`          | R7, B8     |
+| D7  | Fork support. Decided: copy objects to the fork (fork route, and copy-from-parent for forks made elsewhere); no parent lookup (B8)      | R7, B8     |
 | D8  | Cache successful access checks briefly? Decided: no, `info/refs` checks produce no Artifacts events (FINDINGS B5)                       | B5 (v2)    |
 | D9  | Repo management through the REST API with a Cloudflare API token. Void 1.6.2 cannot deploy the binding (FINDINGS R7)                    | R7 (v2)    |
 

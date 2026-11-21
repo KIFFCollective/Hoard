@@ -28,6 +28,7 @@ W-->R2
 ```
 
 ## Status
+
 > [!CAUTION]
 > EXPERIMENTAL, Unfinished.
 
@@ -211,6 +212,42 @@ because Artifacts revokes ids across the whole namespace. A revoked token gets `
 not `401`, so the user's git does not ask for a new token by itself. They have to
 remove the old one from their credential helper (see "When your token expires").
 
+### Fork a repo
+
+```
+curl -X POST -H "$ADMIN" -H "Content-Type: application/json" \
+  -d '{"name":"brie","ttl":2592000}' "$HOARD/admin/repos/<namespace>/cheese/fork"
+```
+
+This forks `cheese` into a new repo `brie` in the same namespace, copies every LFS file
+of `cheese` to `brie`, and mints a write token for `brie`. The answer (`201`) looks like
+the one for creating a repo, plus `parent` and the copy counts. The fork keeps its own
+copies, so it keeps working if `cheese` is later deleted. Each shared LFS file is then
+stored, and paid for, twice. `ttl` works as above. An existing name gets `409`.
+
+One call copies at most 1,000 LFS files. If `more_objects_remaining` is `true`, continue
+with `copy-from-parent` (below) and pass the `next_start_after` value from the answer.
+
+### Copy LFS files into a fork made elsewhere
+
+A fork made in the Cloudflare dashboard or with the Artifacts API has no LFS files in
+hoard, so its LFS downloads fail. Copy its parent's files into it:
+
+```
+curl -X POST -H "$ADMIN" "$HOARD/admin/repos/<namespace>/brie/copy-from-parent"
+
+# Continue a copy that stopped at the 1,000 file limit:
+curl -X POST -H "$ADMIN" -H "Content-Type: application/json" \
+  -d '{"start_after":"<next_start_after from the last answer>"}' \
+  "$HOARD/admin/repos/<namespace>/brie/copy-from-parent"
+```
+
+hoard reads the parent from Artifacts and names it in the answer as `parent`. Check that
+it is the repo you expect: if the original parent was deleted and a new repo now has its
+name, hoard copies from the new repo. A repo that is not a fork, or that was created
+from the template, gets `409`. Running the copy again is safe. It copies the files again
+(one R2 write operation each) but changes nothing.
+
 ### Delete a repo
 
 ```
@@ -330,10 +367,10 @@ asks for a new one.
   64 MiB of Git data per push. Artifacts enforces these.
 - Repo size in Artifacts: 1 GB for repos created on or after 2026-09-29. LFS file
   contents are in R2 and do not count.
-- LFS files are separate per repo. A repo created by forking in Artifacts does not see
-  its parent's LFS files, so LFS downloads in a fork fail. Repos created through the
-  admin route are forks of the `template` repo, which holds no LFS files, so they are
-  not affected.
+- LFS files are separate per repo. A fork made through hoard's fork route gets copies of
+  its parent's LFS files. A fork made in the dashboard or with the Artifacts API has none
+  until an operator runs `copy-from-parent` (see "Admin routes"); until then its LFS
+  downloads fail. hoard never reads a parent's files on behalf of a fork.
 - No LFS file locking. `git lfs lock` is not supported.
 - LFS files are only deleted from R2 when their whole repo is deleted through the admin
   route. LFS has no server-side garbage collection, so a live repo's R2 storage only
@@ -401,6 +438,6 @@ GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`). See
 
 ## AI
 
-- Specification written by Humans. 
+- Specification written by Humans.
 - Code, Code Review, Spec Review, Documentation, Research written by AI, reviewed and edited by Humans.
 - Claude Opus 5.5

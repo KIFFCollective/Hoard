@@ -13,6 +13,7 @@ import {
   ArtifactsApiError,
   deleteRepo,
   forkRepo,
+  getRepo,
   listTokens,
   MAX_TOKEN_TTL,
   MIN_TOKEN_TTL,
@@ -22,7 +23,13 @@ import {
   type MintedToken,
 } from "./artifacts-api.ts";
 import type { Scope } from "./artifacts-access.ts";
-import { deleteObject, listObjectKeys, repoPrefix, type R2Settings } from "./presign.ts";
+import {
+  copyObject,
+  deleteObject,
+  listObjectKeys,
+  repoPrefix,
+  type R2Settings,
+} from "./presign.ts";
 import { isValidNamespace, isValidOid, isValidRepoName, isValidTokenId } from "../names.ts";
 
 export interface AdminSettings {
@@ -46,6 +53,13 @@ export const DEFAULT_TOKEN_TTL = 30 * 24 * 60 * 60;
 // this stays well under that. A repo with more objects needs the DELETE call repeated,
 // which is safe: deleting an already deleted repo succeeds (FINDINGS B7).
 export const MAX_OBJECT_DELETES_PER_CALL = 5000;
+
+// How many R2 objects one fork or copy-from-parent call copies at most. Lower than the
+// delete cap because a copy takes longer than a delete (R2 copies the bytes: 3.4 s for
+// 100 MiB, FINDINGS B8) and the copies run one after another, so a call must end in
+// minutes, not hours. A repo with more objects needs copy-from-parent repeated with the
+// `start_after` cursor from the previous answer.
+export const MAX_OBJECT_COPIES_PER_CALL = 1000;
 
 // --- responses -------------------------------------------------------------------------
 
@@ -296,8 +310,8 @@ export function handleRevokeToken(
 // (Artifacts accepts deleting a deleted repo). The other order could leave a working repo
 // whose LFS files are gone.
 //
-// Forks: no hoard repo looks up objects in a parent yet. If B8 adds parent lookup, this
-// handler must refuse while forks depend on the repo, or document the order (roadmap B7).
+// Forks: a fork holds its own copies of its parent's objects (B8), and hoard never looks
+// objects up in a parent, so deleting a parent never breaks a fork's LFS files.
 export function handleDeleteRepo(
   request: Request,
   settings: AdminSettings,
@@ -358,4 +372,211 @@ export async function deleteRepoObjects(
   } while (continuationToken !== null);
 
   return { objects_deleted: deleted, objects_skipped: skipped, more_objects_remaining: false };
+}
+
+// --- forks (B8) ------------------------------------------------------------------------
+//
+// A fork gets its own copy of every LFS object of its parent, under its own R2 prefix.
+// The alternative, looking a missing object up in the parent at download time, was turned
+// down (DECISIONS 2026-11-21): the fork would break or silently change parent when the
+// parent is deleted or its name reused, and repo deletion would have to find every fork.
+//
+// Flagged tradeoff: copying is simple and leaves the fork independent, but storage is
+// paid twice for every shared object, and each copy is one R2 Class A operation.
+
+// Reads the parent repo name from a fork's `source` ("artifacts:<namespace>/<repo>",
+// FINDINGS R7). Returns null when the repo is not a fork, the parent is in another
+// namespace (Artifacts does not allow that), or the name is not one hoard accepts.
+export function parseParentSource(source: string | null, namespace: string): string | null {
+  if (source === null) return null;
+  const match = /^artifacts:([^/]+)\/([^/]+)$/.exec(source);
+  if (!match || match[1] !== namespace) return null;
+  const parent = match[2] ?? "";
+  return isValidRepoName(parent) ? parent : null;
+}
+
+// Reads the optional `start_after` cursor: an oid from a previous answer's
+// `next_start_after`. Returns undefined when it is present but not an oid.
+export function parseStartAfter(value: unknown): string | null | undefined {
+  if (value === undefined || value === null) return null;
+  return typeof value === "string" && isValidOid(value) ? value : undefined;
+}
+
+export interface ObjectCopyResult {
+  objects_copied: number;
+  // Keys under the parent's prefix that are not "<prefix><oid>"; never copied.
+  objects_skipped: number;
+  // True when the per-call cap was reached; call copy-from-parent again with
+  // `start_after` set to `next_start_after` to continue.
+  more_objects_remaining: boolean;
+  next_start_after: string | null;
+}
+
+// Copies up to `maxCopies` LFS objects from one repo's prefix to another's, in key order,
+// starting after the oid `startAfter` (or from the start when it is null). Copying an
+// object the destination already has is harmless (same oid, same bytes), so repeating a
+// call is safe, if wasteful.
+export async function copyRepoObjects(
+  r2: R2Settings,
+  namespace: string,
+  fromRepo: string,
+  toRepo: string,
+  startAfter: string | null,
+  maxCopies: number = MAX_OBJECT_COPIES_PER_CALL,
+): Promise<ObjectCopyResult> {
+  const fromPrefix = repoPrefix(namespace, fromRepo);
+  const toPrefix = repoPrefix(namespace, toRepo);
+  const startAfterKey = startAfter === null ? null : fromPrefix + startAfter;
+  let copied = 0;
+  let skipped = 0;
+  let lastOid: string | null = null;
+  let continuationToken: string | null = null;
+
+  do {
+    const page = await listObjectKeys(r2, fromPrefix, continuationToken, startAfterKey);
+    for (const key of page.keys) {
+      const oid = key.slice(fromPrefix.length);
+      if (!key.startsWith(fromPrefix) || !isValidOid(oid)) {
+        skipped++;
+        continue;
+      }
+      if (copied >= maxCopies) {
+        return {
+          objects_copied: copied,
+          objects_skipped: skipped,
+          more_objects_remaining: true,
+          next_start_after: lastOid,
+        };
+      }
+      await copyObject(r2, key, toPrefix + oid);
+      copied++;
+      lastOid = oid;
+    }
+    continuationToken = page.nextContinuationToken;
+  } while (continuationToken !== null);
+
+  return {
+    objects_copied: copied,
+    objects_skipped: skipped,
+    more_objects_remaining: false,
+    next_start_after: null,
+  };
+}
+
+// POST /admin/repos/:namespace/:name/fork  { name, ttl? }
+// Forks repo `:name` into a new repo `name` in the same namespace, copies the parent's
+// LFS objects to the fork, mints a write token, and returns the fork's remote and token.
+//
+// Order: fork, copy, then mint, so the token is only handed out once the copy has gone
+// as far as this call goes. If the copy fails, the fork exists without (all) its objects
+// and hoard says how to finish; no automatic retry or rollback, like repo creation.
+export function handleForkRepo(
+  request: Request,
+  settings: AdminSettings,
+  namespace: string,
+  parent: string,
+): Promise<Response> {
+  return runAdminAction(request, settings, "fork repo", async () => {
+    const parentError = checkRepoNames(namespace, parent);
+    if (parentError !== null) return errorResponse(400, parentError);
+    const body = await readJsonObject(request);
+    if (body === null) return errorResponse(400, "body must be a JSON object");
+    const nameError = checkRepoNames(namespace, body.name);
+    if (nameError !== null) return errorResponse(400, nameError);
+    const ttl = parseTtl(body.ttl);
+    if (ttl === null) return errorResponse(400, TTL_ERROR);
+    const fork = body.name as string;
+
+    await forkRepo(settings.api, namespace, parent, fork);
+
+    let copy: ObjectCopyResult;
+    try {
+      copy = await copyRepoObjects(settings.r2, namespace, parent, fork, null);
+    } catch (error) {
+      console.error(`admin fork repo: ${error instanceof Error ? error.message : "error"}`);
+      return errorResponse(
+        502,
+        `repo ${namespace}/${fork} was forked, but copying its LFS objects failed; ` +
+          `run POST /admin/repos/${namespace}/${fork}/copy-from-parent, ` +
+          `then mint a token with POST /admin/repos/${namespace}/${fork}/tokens`,
+      );
+    }
+
+    let minted: MintedToken;
+    try {
+      minted = await mintToken(settings.api, namespace, fork, "write", ttl);
+    } catch {
+      return errorResponse(
+        502,
+        `repo ${namespace}/${fork} was forked and its objects copied, but minting its token ` +
+          `failed; mint one with POST /admin/repos/${namespace}/${fork}/tokens`,
+      );
+    }
+
+    return json(201, {
+      namespace,
+      name: fork,
+      parent,
+      remote: hoardRemote(request.url, namespace, fork),
+      ...describeMintedToken(minted),
+      ...copy,
+    });
+  });
+}
+
+// POST /admin/repos/:namespace/:name/copy-from-parent  { start_after? }
+// Copies the LFS objects of a fork's parent (read from the fork's `source`) into the
+// fork. Used for forks made outside hoard (dashboard, REST API), and to continue a fork
+// or an earlier call that stopped at the per-call cap. The body may be empty.
+//
+// The parent is whatever repo has that name now. If the original parent was deleted and
+// a new repo took its name, this copies the new repo's objects; the answer names the
+// parent so the operator can check.
+export function handleCopyFromParent(
+  request: Request,
+  settings: AdminSettings,
+  namespace: string,
+  name: string,
+): Promise<Response> {
+  return runAdminAction(request, settings, "copy from parent", async () => {
+    const nameError = checkRepoNames(namespace, name);
+    if (nameError !== null) return errorResponse(400, nameError);
+    const body = await readOptionalJsonObject(request);
+    if (body === null) return errorResponse(400, "body must be empty or a JSON object");
+    const startAfter = parseStartAfter(body.start_after);
+    if (startAfter === undefined) {
+      return errorResponse(400, "start_after must be an oid (64 lowercase hex characters)");
+    }
+
+    const repo = await getRepo(settings.api, namespace, name);
+    const parent = parseParentSource(repo.source, namespace);
+    if (parent === null) {
+      return errorResponse(409, `${namespace}/${name} is not a fork of a repo in ${namespace}`);
+    }
+    // Every repo made by POST /admin/repos is a fork of the template, so its source names
+    // the template (FINDINGS B8). That is how a repo is created, not a fork to copy into.
+    if (parent === TEMPLATE_REPO) {
+      return errorResponse(
+        409,
+        `${namespace}/${name} was created from the template, not forked from another repo`,
+      );
+    }
+
+    const copy = await copyRepoObjects(settings.r2, namespace, parent, name, startAfter);
+    return json(200, { namespace, name, parent, ...copy });
+  });
+}
+
+// Like readJsonObject, but an empty body counts as an empty object.
+async function readOptionalJsonObject(request: Request): Promise<Record<string, unknown> | null> {
+  const text = await request.text();
+  if (text.trim() === "") return {};
+  try {
+    const body: unknown = JSON.parse(text);
+    return typeof body === "object" && body !== null && !Array.isArray(body)
+      ? (body as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
 }

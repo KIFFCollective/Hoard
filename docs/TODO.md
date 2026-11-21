@@ -5,10 +5,14 @@ person (accounts, money, decisions).
 
 ## Open now
 
-B5, B6, R7 and B7 (admin routes, deployed 2026-11-08, 46 of 46 integration checks
-against production) are done. Next in `docs/roadmap/v2.md` is B8 (fork
-support). Ask before deploys and new resources.
+B5, B6, R7 and B7 (admin routes, deployed 2026-11-08) are done. B8 (fork support) is
+built and passes 58 of 58 integration checks locally (2026-11-21), but is not deployed.
+Next in `docs/roadmap/v2.md` is R8 (garbage collection design). Ask before deploys and
+new resources.
 
+- **[Operator] Decide whether to deploy B8.** After a deploy, an agent reruns
+  `PROXY=<production URL> bash scripts/b2-integration.sh` (58 checks) and records the
+  deployed copy timings in FINDINGS B8.
 - Note: `scripts/b2-integration.sh` loads `ADMIN_TOKEN` from `.env`, so `.env` must
   hold the same value as the hoard under test (local and production now match).
 - **[Operator] Create the `template` repo in each namespace you use** with

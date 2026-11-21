@@ -91,18 +91,24 @@ function xmlValues(xml: string, tag: string): string[] {
   return values;
 }
 
-// Lists up to 1,000 object keys under a prefix (S3 ListObjectsV2). Keys come back as XML
-// text, so `&`, `<` and the like would be escaped; hoard's own keys only ever contain
-// names checked by names.ts, "/" and hex oids, and callers skip anything else.
+// Lists up to 1,000 object keys under a prefix (S3 ListObjectsV2), in key order. Keys come
+// back as XML text, so `&`, `<` and the like would be escaped; hoard's own keys only ever
+// contain names checked by names.ts, "/" and hex oids, and callers skip anything else.
+//
+// `startAfter` (a full key) starts the listing after that key, so a caller can resume a
+// listing in a later request; `continuationToken` continues one within a request. R2
+// honours both (FINDINGS B8).
 export async function listObjectKeys(
   settings: R2Settings,
   prefix: string,
   continuationToken: string | null = null,
+  startAfter: string | null = null,
 ): Promise<ObjectListPage> {
   const url = new URL(bucketUrl(settings));
   url.searchParams.set("list-type", "2");
   url.searchParams.set("prefix", prefix);
   if (continuationToken !== null) url.searchParams.set("continuation-token", continuationToken);
+  if (startAfter !== null) url.searchParams.set("start-after", startAfter);
 
   const response = await awsClient(settings).fetch(url.toString());
   if (!response.ok) throw new Error(`R2 list failed with status ${response.status}`);
@@ -121,6 +127,25 @@ export async function deleteObject(settings: R2Settings, key: string): Promise<v
     method: "DELETE",
   });
   if (!response.ok) throw new Error(`R2 DELETE failed with status ${response.status}`);
+}
+
+// Copies one object to another key inside the bucket (S3 CopyObject). R2 copies the bytes
+// itself; nothing passes through the Worker. Copying onto an existing key replaces it,
+// which is harmless here because LFS keys end in the content's SHA-256. A missing source
+// answers 404 and throws like any other failure (FINDINGS B8).
+export async function copyObject(
+  settings: R2Settings,
+  sourceKey: string,
+  destinationKey: string,
+): Promise<void> {
+  const bucket = checkBucketName(settings.bucket);
+  const response = await awsClient(settings).fetch(objectUrl(settings, destinationKey).toString(), {
+    method: "PUT",
+    headers: { "x-amz-copy-source": `${bucket}/${sourceKey}` },
+  });
+  // Release the small CopyObjectResult XML body; only the status matters.
+  await response.body?.cancel();
+  if (!response.ok) throw new Error(`R2 copy failed with status ${response.status}`);
 }
 
 // Returns the stored size of an object in bytes, or null when it does not exist.

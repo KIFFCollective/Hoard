@@ -1,5 +1,6 @@
 // A small client for the Artifacts REST API, used by the admin routes (SPEC D9). It covers
-// only what hoard needs: fork a repo, delete a repo, and mint, list and revoke tokens.
+// only what hoard needs: read a repo's parent, fork a repo, delete a repo, and mint, list
+// and revoke tokens.
 // Status codes and response shapes were checked live in B7 (FINDINGS B7,
 // scripts/b7-rest-probe.ts).
 //
@@ -78,6 +79,30 @@ async function callApi<T>(
     throw new ArtifactsApiError(response.status, message);
   }
   return envelope.result as T;
+}
+
+// The parts of a repo's details hoard reads. `source` names the repo it was forked from as
+// "artifacts:<namespace>/<repo>", or is null for a repo that is not a fork (FINDINGS R7).
+export interface RepoInfo {
+  name: string;
+  source: string | null;
+}
+
+export async function getRepo(
+  settings: ArtifactsApiSettings,
+  namespace: string,
+  name: string,
+): Promise<RepoInfo> {
+  const repo = await callApi<{ name?: unknown; source?: unknown }>(
+    settings,
+    "GET",
+    namespace,
+    `/repos/${name}`,
+  );
+  return {
+    name: typeof repo.name === "string" ? repo.name : name,
+    source: typeof repo.source === "string" ? repo.source : null,
+  };
 }
 
 // Forks `source` into a new repo `name` in the same namespace (forks cannot cross

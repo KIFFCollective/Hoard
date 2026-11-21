@@ -2,14 +2,19 @@ import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import {
   checkRepoNames,
   DEFAULT_TOKEN_TTL,
+  copyRepoObjects,
   deleteRepoObjects,
+  handleCopyFromParent,
   handleCreateRepo,
   handleDeleteRepo,
+  handleForkRepo,
   handleListTokens,
   handleMintToken,
   handleRevokeToken,
   hoardRemote,
+  parseParentSource,
   parseScope,
+  parseStartAfter,
   parseTtl,
   TEMPLATE_REPO,
   type AdminSettings,
@@ -39,6 +44,7 @@ interface Call {
   url: string;
   body: unknown;
   authorization: string | null;
+  copySource: string | null;
 }
 
 function stubFetch(upstream: Upstream): Call[] {
@@ -54,6 +60,7 @@ function stubFetch(upstream: Upstream): Call[] {
         url: request.url,
         body,
         authorization: request.headers.get("authorization"),
+        copySource: request.headers.get("x-amz-copy-source"),
       });
       return upstream(request.method, request.url, body);
     }),
@@ -438,5 +445,242 @@ describe("deleteRepoObjects", () => {
       objects_skipped: 0,
       more_objects_remaining: true,
     });
+  });
+});
+
+describe("fork input checks", () => {
+  test("parseParentSource reads a same-namespace parent only", () => {
+    expect(parseParentSource("artifacts:team/cheese", "team")).toBe("cheese");
+    expect(parseParentSource(null, "team")).toBeNull();
+    expect(parseParentSource("artifacts:other/cheese", "team")).toBeNull();
+    expect(parseParentSource("artifacts:team/a/b", "team")).toBeNull();
+    expect(parseParentSource("artifacts:team/-bad", "team")).toBeNull();
+    expect(parseParentSource("github:team/cheese", "team")).toBeNull();
+  });
+
+  test("parseStartAfter accepts nothing or an oid", () => {
+    expect(parseStartAfter(undefined)).toBeNull();
+    expect(parseStartAfter(null)).toBeNull();
+    expect(parseStartAfter(oid(5))).toBe(oid(5));
+    expect(parseStartAfter("team/cheese/" + oid(5))).toBeUndefined();
+    expect(parseStartAfter(5)).toBeUndefined();
+  });
+});
+
+// R2 copies are PUTs that carry x-amz-copy-source.
+const r2Copies = (calls: Call[]) =>
+  calls
+    .filter((call) => call.method === "PUT" && call.url.startsWith(r2Bucket))
+    .map((call) => ({ from: call.copySource, to: new URL(call.url).pathname }));
+
+describe("POST /admin/repos/:namespace/:name/fork", () => {
+  test("forks, copies the parent's objects, then mints a write token", async () => {
+    const calls = stubFetch((method, url) => {
+      if (url === `${apiBase}/repos/cheese/fork`) return ok({ token: "ignored" }, 201);
+      if (url === `${apiBase}/tokens`) return ok(minted, 201);
+      if (method === "GET" && url.startsWith(r2Bucket)) {
+        return listXml([`team/cheese/${oid(1)}`, `team/cheese/${oid(2)}`, "team/cheese/x"], null);
+      }
+      if (method === "PUT" && url.startsWith(r2Bucket)) return new Response("<CopyObjectResult/>");
+      return fail(500, `unexpected ${method} ${url}`);
+    });
+    const response = await handleForkRepo(
+      adminRequest("POST", "/admin/repos/team/cheese/fork", { name: "brie", ttl: 3600 }),
+      settings,
+      "team",
+      "cheese",
+    );
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({
+      namespace: "team",
+      name: "brie",
+      parent: "cheese",
+      remote: "https://hoard.example.workers.dev/git/team/brie.git",
+      token: minted.plaintext,
+      token_id: minted.id,
+      scope: "write",
+      expires_at: minted.expires_at,
+      objects_copied: 2,
+      objects_skipped: 1,
+      more_objects_remaining: false,
+      next_start_after: null,
+    });
+    expect(calls[0]?.body).toEqual({ name: "brie" });
+    expect(new URL(calls[1]?.url ?? "").searchParams.get("prefix")).toBe("team/cheese/");
+    expect(r2Copies(calls)).toEqual(
+      [1, 2].map((n) => ({
+        from: `lfs-bucket/team/cheese/${oid(n)}`,
+        to: `/lfs-bucket/team/brie/${oid(n)}`,
+      })),
+    );
+    // The token is minted last, after the copy.
+    expect(calls.at(-1)?.body).toEqual({ repo: "brie", scope: "write", ttl: 3600 });
+  });
+
+  test("checks both names before calling Artifacts", async () => {
+    const calls = stubFetch(() => ok({}));
+    for (const [parent, body] of [
+      ["cheese", { name: TEMPLATE_REPO }],
+      ["cheese", { name: "../x" }],
+      [TEMPLATE_REPO, { name: "brie" }],
+    ] as const) {
+      const response = await handleForkRepo(
+        adminRequest("POST", `/admin/repos/team/${parent}/fork`, body),
+        settings,
+        "team",
+        parent,
+      );
+      expect(response.status).toBe(400);
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  test("a failed copy is a 502 that names the routes to finish with, and mints nothing", async () => {
+    const calls = stubFetch((method, url) => {
+      if (url.endsWith("/fork")) return ok({}, 201);
+      if (method === "GET") return listXml([`team/cheese/${oid(1)}`], null);
+      // 403, not 5xx: aws4fetch retries 5xx answers with backoff.
+      return new Response("", { status: 403 });
+    });
+    const response = await handleForkRepo(
+      adminRequest("POST", "/admin/repos/team/cheese/fork", { name: "brie" }),
+      settings,
+      "team",
+      "cheese",
+    );
+    expect(response.status).toBe(502);
+    const { error } = (await response.json()) as { error: string };
+    expect(error).toContain("/admin/repos/team/brie/copy-from-parent");
+    expect(error).toContain("/admin/repos/team/brie/tokens");
+    expect(calls.some((call) => call.url === `${apiBase}/tokens`)).toBe(false);
+  });
+
+  test("Artifacts' 409 for an existing fork name passes through", async () => {
+    stubFetch(() => fail(409, "repo already exists: brie"));
+    const response = await handleForkRepo(
+      adminRequest("POST", "/admin/repos/team/cheese/fork", { name: "brie" }),
+      settings,
+      "team",
+      "cheese",
+    );
+    expect(response.status).toBe(409);
+  });
+});
+
+describe("POST /admin/repos/:namespace/:name/copy-from-parent", () => {
+  test("reads the parent from source and copies from where the cursor says", async () => {
+    const calls = stubFetch((method, url) => {
+      if (url === `${apiBase}/repos/brie`) {
+        return ok({ name: "brie", source: "artifacts:team/cheese" });
+      }
+      if (method === "GET" && url.startsWith(r2Bucket)) {
+        return listXml([`team/cheese/${oid(3)}`], null);
+      }
+      if (method === "PUT") return new Response("<CopyObjectResult/>");
+      return fail(500, `unexpected ${method} ${url}`);
+    });
+    const response = await handleCopyFromParent(
+      adminRequest("POST", "/admin/repos/team/brie/copy-from-parent", { start_after: oid(2) }),
+      settings,
+      "team",
+      "brie",
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      namespace: "team",
+      name: "brie",
+      parent: "cheese",
+      objects_copied: 1,
+      objects_skipped: 0,
+      more_objects_remaining: false,
+      next_start_after: null,
+    });
+    const listUrl = new URL(calls[1]?.url ?? "");
+    expect(listUrl.searchParams.get("start-after")).toBe(`team/cheese/${oid(2)}`);
+    expect(r2Copies(calls)).toEqual([
+      { from: `lfs-bucket/team/cheese/${oid(3)}`, to: `/lfs-bucket/team/brie/${oid(3)}` },
+    ]);
+  });
+
+  test("an empty body is accepted", async () => {
+    stubFetch((method, url) => {
+      if (url.startsWith(apiBase)) return ok({ name: "brie", source: "artifacts:team/cheese" });
+      return listXml([], null);
+    });
+    const request = new Request("https://hoard.example.workers.dev/admin/repos/team/brie/x", {
+      method: "POST",
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    const response = await handleCopyFromParent(request, settings, "team", "brie");
+    expect(response.status).toBe(200);
+  });
+
+  test("a repo that is not a fork gets 409 and nothing is copied", async () => {
+    const calls = stubFetch(() => ok({ name: "brie", source: null }));
+    const response = await handleCopyFromParent(
+      adminRequest("POST", "/admin/repos/team/brie/copy-from-parent", {}),
+      settings,
+      "team",
+      "brie",
+    );
+    expect(response.status).toBe(409);
+    expect(calls).toHaveLength(1);
+  });
+
+  test("a repo created from the template gets 409 and nothing is copied", async () => {
+    const calls = stubFetch(() => ok({ name: "brie", source: `artifacts:team/${TEMPLATE_REPO}` }));
+    const response = await handleCopyFromParent(
+      adminRequest("POST", "/admin/repos/team/brie/copy-from-parent", {}),
+      settings,
+      "team",
+      "brie",
+    );
+    expect(response.status).toBe(409);
+    expect(calls).toHaveLength(1);
+  });
+
+  test("a cursor that is not an oid is refused before any call", async () => {
+    const calls = stubFetch(() => ok({}));
+    const response = await handleCopyFromParent(
+      adminRequest("POST", "/admin/repos/team/brie/copy-from-parent", { start_after: "../x" }),
+      settings,
+      "team",
+      "brie",
+    );
+    expect(response.status).toBe(400);
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("copyRepoObjects", () => {
+  test("stops at the cap and returns the last copied oid as the cursor", async () => {
+    stubFetch((method) =>
+      method === "GET"
+        ? listXml(
+            [1, 2, 3].map((n) => `team/cheese/${oid(n)}`),
+            null,
+          )
+        : new Response("<CopyObjectResult/>"),
+    );
+    expect(await copyRepoObjects(settings.r2, "team", "cheese", "brie", null, 2)).toEqual({
+      objects_copied: 2,
+      objects_skipped: 0,
+      more_objects_remaining: true,
+      next_start_after: oid(2),
+    });
+  });
+
+  test("follows continuation tokens across pages", async () => {
+    const calls = stubFetch((method, url) => {
+      if (method === "PUT") return new Response("<CopyObjectResult/>");
+      return new URL(url).searchParams.get("continuation-token") === null
+        ? listXml([`team/cheese/${oid(1)}`], "page2")
+        : listXml([`team/cheese/${oid(2)}`], null);
+    });
+    const result = await copyRepoObjects(settings.r2, "team", "cheese", "brie", null);
+    expect(result.objects_copied).toBe(2);
+    expect(r2Copies(calls).map((copy) => copy.to)).toEqual(
+      [1, 2].map((n) => `/lfs-bucket/team/brie/${oid(n)}`),
+    );
   });
 });

@@ -9,21 +9,21 @@ HTTP status codes and response bodies. Redact `Authorization` headers, tokens an
 
 Everything created for the experiment, so it can be deleted. Prefix `lfsx-test-`.
 
-| Resource         | Kind                                                                                                                                                                                                                                                                                  | Created    | Removal command                                                                                                                                           |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `hoard`          | Worker on `hoard.<subdomain>.workers.dev`, with secrets `ACCOUNT_ID`, `R2_LFS_BUCKET`, `R2_ACCESS_KEY`, `R2_SECRET_ACCESS_KEY`; R3 and R4 spike code                                                                                                                                  | 2026-11-06 | `npx void project delete` (check the docs first). Not prefixed `lfsx-test-`, because it is the project Worker.                                            |
-| `test/test`      | Artifacts repo (namespace `test`, repo `test`), holds R2 to R5 test data, about 100 MiB                                                                                                                                                                                               | 2026-11-06 | TODO: record command. Name predates the `lfsx-test-` prefix rule.                                                                                         |
-| `lfsx-test`      | R2 bucket (created by the maintainer), holds R4 and R6 objects under `test/<repo>/<oid>`, about 216 MB                                                                                                                                                                                | 2026-11-06 | Empty it, then `npx wrangler r2 bucket delete lfsx-test` (check first).                                                                                   |
-| `lfsx-test-seed` | Artifacts repo (namespace `test`) created by `scripts/create-repo.sh` in R6: seed commit plus two LFS pointers                                                                                                                                                                        | 2026-11-07 | `npx wrangler artifacts repos delete lfsx-test-seed --namespace test`                                                                                     |
-| R6 token         | Write token for `lfsx-test-seed`, 2 days (expires 2026-11-09), in a scratchpad file outside the repo, never printed                                                                                                                                                                   | 2026-11-07 | Expires on its own; the scratchpad is temporary.                                                                                                          |
-| B1 token         | Read token for `test/test`, 10 minutes, minted by `scripts/b1-checks.sh`, never printed                                                                                                                                                                                               | 2026-11-07 | Expired on its own.                                                                                                                                       |
-| R2 API token     | S3 key pair with access to `lfsx-test` only (403 on other buckets), in `.env` and as Worker secrets                                                                                                                                                                                   | 2026-11-06 | Revoke in the dashboard (R2, Manage API tokens), then remove the Worker secrets.                                                                          |
-| B5 probe token   | Read token for `test/lfsx-test-seed`, 10 minutes, minted by `scripts/b5-probe.sh`, never printed or stored. The B2 run's repo `lfsx-test-b2-1794058898` was deleted by its script.                                                                                                    | 2026-11-07 | Expires on its own.                                                                                                                                       |
-| B6 test tokens   | Per B2 run: write (1 hour), read (15 minutes) and read (60 seconds) for its `lfsx-test-b2-*` repo, never printed. Repos `lfsx-test-b2-1794059991` (local run) and `lfsx-test-b2-1794061138` (deployed run) were deleted by the script.                                                | 2026-11-07 | Expire on their own.                                                                                                                                      |
-| R7 spike repos   | `lfsx-test-r7-parent`, `-bfork`, `-rfork`, `-p2`, `-f2` in namespace `test`, plus their tokens (24 hour write tokens from create and fork, short read tokens). All repos deleted by the spike; two read tokens revoked.                                                               | 2026-11-07 | Repos already deleted. Remaining tokens died with their repos.                                                                                            |
-| `test/template`  | Artifacts repo (namespace `test`): the namespace's template for `POST /admin/repos` (B7), created with `scripts/create-repo.sh template`. Kept on purpose, approved by the maintainer. Its 1 hour write token was written to a scratchpad file and never printed.                     | 2026-11-08 | Keep while namespace `test` is in use. Otherwise delete it with the REST API (`DELETE .../artifacts/namespaces/test/repos/template`) or in the dashboard. |
+| Resource         | Kind                                                                                                                                                                                                                                                                                                                                                                           | Created    | Removal command                                                                                                                                           |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hoard`          | Worker on `hoard.<subdomain>.workers.dev`, with secrets `ACCOUNT_ID`, `R2_LFS_BUCKET`, `R2_ACCESS_KEY`, `R2_SECRET_ACCESS_KEY`; R3 and R4 spike code                                                                                                                                                                                                                           | 2026-11-06 | `npx void project delete` (check the docs first). Not prefixed `lfsx-test-`, because it is the project Worker.                                            |
+| `test/test`      | Artifacts repo (namespace `test`, repo `test`), holds R2 to R5 test data, about 100 MiB                                                                                                                                                                                                                                                                                        | 2026-11-06 | TODO: record command. Name predates the `lfsx-test-` prefix rule.                                                                                         |
+| `lfsx-test`      | R2 bucket (created by the maintainer), holds R4 and R6 objects under `test/<repo>/<oid>`, about 216 MB                                                                                                                                                                                                                                                                         | 2026-11-06 | Empty it, then `npx wrangler r2 bucket delete lfsx-test` (check first).                                                                                   |
+| `lfsx-test-seed` | Artifacts repo (namespace `test`) created by `scripts/create-repo.sh` in R6: seed commit plus two LFS pointers                                                                                                                                                                                                                                                                 | 2026-11-07 | `npx wrangler artifacts repos delete lfsx-test-seed --namespace test`                                                                                     |
+| R6 token         | Write token for `lfsx-test-seed`, 2 days (expires 2026-11-09), in a scratchpad file outside the repo, never printed                                                                                                                                                                                                                                                            | 2026-11-07 | Expires on its own; the scratchpad is temporary.                                                                                                          |
+| B1 token         | Read token for `test/test`, 10 minutes, minted by `scripts/b1-checks.sh`, never printed                                                                                                                                                                                                                                                                                        | 2026-11-07 | Expired on its own.                                                                                                                                       |
+| R2 API token     | S3 key pair with access to `lfsx-test` only (403 on other buckets), in `.env` and as Worker secrets                                                                                                                                                                                                                                                                            | 2026-11-06 | Revoke in the dashboard (R2, Manage API tokens), then remove the Worker secrets.                                                                          |
+| B5 probe token   | Read token for `test/lfsx-test-seed`, 10 minutes, minted by `scripts/b5-probe.sh`, never printed or stored. The B2 run's repo `lfsx-test-b2-1794058898` was deleted by its script.                                                                                                                                                                                             | 2026-11-07 | Expires on its own.                                                                                                                                       |
+| B6 test tokens   | Per B2 run: write (1 hour), read (15 minutes) and read (60 seconds) for its `lfsx-test-b2-*` repo, never printed. Repos `lfsx-test-b2-1794059991` (local run) and `lfsx-test-b2-1794061138` (deployed run) were deleted by the script.                                                                                                                                         | 2026-11-07 | Expire on their own.                                                                                                                                      |
+| R7 spike repos   | `lfsx-test-r7-parent`, `-bfork`, `-rfork`, `-p2`, `-f2` in namespace `test`, plus their tokens (24 hour write tokens from create and fork, short read tokens). All repos deleted by the spike; two read tokens revoked.                                                                                                                                                        | 2026-11-07 | Repos already deleted. Remaining tokens died with their repos.                                                                                            |
+| `test/template`  | Artifacts repo (namespace `test`): the namespace's template for `POST /admin/repos` (B7), created with `scripts/create-repo.sh template`. Kept on purpose, approved by the maintainer. Its 1 hour write token was written to a scratchpad file and never printed.                                                                                                              | 2026-11-08 | Keep while namespace `test` is in use. Otherwise delete it with the REST API (`DELETE .../artifacts/namespaces/test/repos/template`) or in the dashboard. |
 | B7 probe repos   | `lfsx-test-b7-<t>-parent`, `-fork` and `lfsx-test-b7-lag-<t>` (REST probes), the integration runs' `lfsx-test-b2-1794127549`, `lfsx-test-b2-1794127697` (local) and `lfsx-test-b2-1794137514` (deployed; `-1794137329` was refused before creation), all in namespace `test`, and R2 objects under `test/lfsx-test-b7-r2-<t>/`. All deleted by the probes and the admin route. | 2026-11-08 | Already deleted. Their tokens died with the repos.                                                                                                        |
-| R5 test tokens   | Four Artifacts tokens for `test/test` minted by `scripts/r5-tokens.sh`: read 60 s, read 600 s, write 600 s, read 2 days (expires 2026-11-09). Values never printed or stored.                                                                                                         | 2026-11-07 | They expire on their own. To revoke earlier: dashboard (Artifacts, repo, tokens).                                                                         |
+| R5 test tokens   | Four Artifacts tokens for `test/test` minted by `scripts/r5-tokens.sh`: read 60 s, read 600 s, write 600 s, read 2 days (expires 2026-11-09). Values never printed or stored.                                                                                                                                                                                                  | 2026-11-07 | They expire on their own. To revoke earlier: dashboard (Artifacts, repo, tokens).                                                                         |
 
 ## Wrong assumptions
 
@@ -1396,3 +1396,86 @@ calls the REST API with `ARTIFACTS_API_TOKEN` instead (DECISIONS), and created
   again (simple over clever). The README tells operators to repeat the DELETE a minute
   later if anyone may have been pushing. Revoking the repo's tokens first would close the
   window completely, but costs one Artifacts operation per token.
+
+## B8: fork support
+
+Date: 2026-11-21. Probes: `scripts/b8-copy-probe.ts` (CopyObject and `start-after` with
+hoard's R2 key), `scripts/b8-big-copy-probe.ts` (one large copy). Integration:
+`scripts/b2-integration.sh` steps 10 and 12, run against local `vp dev` with the real
+Artifacts namespace `test` and the R2 bucket. Every throwaway repo (`lfsx-test-b2-<t>`,
+`-fork`, `-rest`) and R2 prefix (`test/lfsx-test-b8-*`) was deleted by the scripts;
+checked afterwards: the namespace holds only `template`, `lfsx-test-seed` and `test`, and
+no `test/lfsx-test-b*` keys remain. Nothing to add to the resources table.
+
+Decision taken with the maintainer before building: forks get copies of their parent's
+LFS objects; hoard never looks objects up in a parent at download time (R7 hazard: a
+deleted parent's name can be reused). Forks made outside hoard get the same copy through
+an operator route, `copy-from-parent`.
+
+### Sources
+
+- R2 limits page (developers.cloudflare.com/r2/platform/limits/, read 2026-11-21): the
+  single-request upload limit is 4.995 GiB, and footnote 3 says it applies to "uploading
+  a file via one request, uploading a part of a multipart upload, or copying into a part
+  of a multipart upload". It names no separate limit for a whole-object CopyObject.
+  Every object hoard stores came from one presigned PUT, so none is larger than 4.995
+  GiB. A copy near that size was not tested (see below).
+- R2 release notes: CopyObject and UploadPartCopy have been supported since 2022-11-08.
+
+### R2 probe results (account redacted)
+
+```
+PUT parent/<oid a>, parent/<oid b> (with x-amz-checksum-sha256)  200, 200
+CopyObject parent -> fork (x-amz-copy-source: <bucket>/<key>)   200 <CopyObjectResult><ETag>..</ETag><LastModified>..</LastModified>
+CopyObject again onto the existing destination                  200 (same ETag, new LastModified)
+CopyObject with a leading "/" in the copy source                200
+CopyObject of a missing source                                  404 <Code>NoSuchKey</Code>
+HEAD fork copy, x-amz-checksum-mode: ENABLED                     200 content-length=7, no x-amz-checksum-sha256 header
+GET fork copy                                                    200 "probe a"
+ListObjectsV2 prefix=parent/ start-after=parent/<smaller oid>    200, only the larger key
+largest Phase 1 object (test/test/, 100 MiB) copied              200 in 3,413 ms; HEAD content-length 104857600
+```
+
+Local timings include the round trip from the maintainer's machine; small copies took
+about 1.2 s each from there. Deployed timings were not measured.
+
+### Integration results (local `vp dev`, `BIG_MB=5`)
+
+First run: 57 of 58 passed. The failure was the check "copy-from-parent on a repo that is
+not a fork: 409". It got 200, because every repo made by `POST /admin/repos` is itself a
+fork of `template`, so its `source` is `artifacts:test/template` and hoard copied the
+template's LFS objects (none). Fixed in hoard: `copy-from-parent` answers 409 when the
+parent is the template. Second run: 58 of 58 passed. The B8 checks:
+
+- `POST /admin/repos/test/<repo>/fork {name, ttl}`: 201, `parent` is the repo, write
+  token, 1 object copied, `more_objects_remaining: false`.
+- The hoard-made fork: fresh clone, `git lfs pull`, checksum matches.
+- `copy-from-parent` on a repo created from the template: 409.
+- A fork made with the REST API directly (`POST .../repos/<repo>/fork`): 201. With a read
+  token minted through the admin route, its LFS download batch answers a per-object 404
+  for the big file. `copy-from-parent`: 200, `parent` read from `source`, 1 object
+  copied. Then fresh clone, `git lfs pull`, checksum matches.
+- `copy-from-parent` with `start_after: "not-an-oid"`: 400.
+- After the parent was deleted (repo and R2 prefix): both forks still clone fresh, pull
+  their LFS files and match the checksum. Both then deleted through the admin route.
+
+Not exercised against the real services: the per-call cap of 1,000 copies and the
+`start_after` resume path (unit tests only; the real `start-after` behaviour is in the
+probe above), and the failure messages after a partial fork.
+
+### What it means
+
+- R2 copies objects server side with hoard's existing S3 key and aws4fetch path. No new
+  permission or dependency is needed.
+- Copying onto an existing key is accepted and leaves the same bytes, so repeating a copy
+  is safe. It refreshes LastModified, which only makes an object look newer to a future
+  garbage collector with a grace period (R8).
+- A copied object does not report the SHA-256 checksum the original was uploaded with.
+  Nothing in hoard reads it after upload, so this does not matter now.
+- Copy time grows with object size (3.4 s for 100 MiB from local dev). hoard copies one
+  object at a time and stops at 1,000 per call, so a call with many large objects can
+  still take minutes. Flagged: if this turns out too slow in production, the options are
+  a lower cap or copies in parallel; neither was built (AGENTS.md: no clever
+  concurrency).
+- Cost: each copy is one R2 Class A operation, and the fork's copies are stored, and
+  billed, separately from the parent's.

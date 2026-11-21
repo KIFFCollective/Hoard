@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # B2 integration test: real git and git-lfs against a fresh throwaway repo, through hoard.
 # Manual only, never run in CI. Creates its own repo and mints its own short-lived tokens
-# through hoard's admin routes (B7), so it does not use ARTIFACTS_TOKEN from .env. Deletes
-# the repo and its R2 objects through the admin route at the end unless KEEP=1.
+# through hoard's admin routes (B7), so it does not use ARTIFACTS_TOKEN from .env. Forks it
+# twice (B8): through hoard, and with the Artifacts REST API using ARTIFACTS_API_TOKEN.
+# Deletes the repos and their R2 objects through the admin route at the end unless KEEP=1.
 #
 #   PROXY=https://hoard.<subdomain>.workers.dev bash scripts/b2-integration.sh
 #
-# Needs .env (ACCOUNT_ID, ARTIFACTS_NAMESPACE, R2_*, and ADMIN_TOKEN with the same value
+# Needs .env (ACCOUNT_ID, ARTIFACTS_NAMESPACE, ARTIFACTS_API_TOKEN, R2_*, and ADMIN_TOKEN with the same value
 # as the hoard under test) and the namespace's template repo (README, "Admin routes").
 # BIG_MB sets the large file size (default 50).
 
@@ -19,6 +20,7 @@ set +a
 
 : "${PROXY:?set PROXY}"
 : "${ADMIN_TOKEN:?set ADMIN_TOKEN in .env, the same value as the hoard under test}"
+: "${ARTIFACTS_API_TOKEN:?set ARTIFACTS_API_TOKEN in .env (used to make a fork outside hoard)}"
 NAMESPACE="${ARTIFACTS_NAMESPACE:?set ARTIFACTS_NAMESPACE in .env}"
 REPO="lfsx-test-b2-$(date +%s)"
 BIG_MB="${BIG_MB:-50}"
@@ -41,6 +43,11 @@ pass=0
 fail=0
 STORED_OIDS=()
 REPO_DELETED=0
+# Forks (B8): one made through hoard, one made with the Artifacts REST API directly, the
+# way the dashboard or another tool would.
+FORK="$REPO-fork"
+OTHER_FORK="$REPO-rest"
+FORKS_DELETED=0
 
 redact() {
   sed -E -e "s/$ACCOUNT_ID/<account>/g" \
@@ -64,8 +71,18 @@ cleanup() {
   if [ "${KEEP:-0}" = "1" ]; then
     say "KEEP=1: leaving $NAMESPACE/$REPO and its R2 objects in place"
   else
+    if [ "$FORKS_DELETED" != "1" ]; then
+      # The run stopped before step 12. Deleting a repo that was never made is harmless.
+      for repo in "$FORK" "$OTHER_FORK"; do
+        if [ "$(admin DELETE "/admin/repos/$NAMESPACE/$repo")" = "200" ]; then
+          say "-- cleanup: deleted fork $NAMESPACE/$repo and its R2 objects"
+        else
+          say "-- cleanup: delete FAILED; remove $NAMESPACE/$repo and R2 prefix $NAMESPACE/$repo/ by hand"
+        fi
+      done
+    fi
     if [ "$REPO_DELETED" != "1" ]; then
-      # The run stopped before step 10; delete through the admin route anyway.
+      # The run stopped before step 11; delete through the admin route anyway.
       say "-- cleanup: deleting $NAMESPACE/$REPO and its R2 objects"
       if [ "$(admin DELETE "/admin/repos/$NAMESPACE/$REPO")" = "200" ]; then
         say "    deleted"
@@ -356,7 +373,65 @@ admin GET "/admin/repos/$NAMESPACE/$REPO/tokens" >/dev/null
 [ "$(token_state "$REVOKE_ID")" = "revoked" ]
 check $? "GET .../tokens lists it as revoked"
 
-say "-- 10: delete the repo through the admin route (B7)"
+say "-- 10: forks (B8): LFS files work in a fork made through hoard and in one made elsewhere"
+# The answer of an LFS download batch for big.bin. Arguments: token, repo.
+download_batch() {
+  curl -s -m 30 -X POST -H "Authorization: Bearer $1" \
+    -H "Content-Type: application/vnd.git-lfs+json" \
+    -d "{\"operation\":\"download\",\"objects\":[{\"oid\":\"$BIG_OID\",\"size\":$((BIG_MB * 1024 * 1024))}]}" \
+    "$PROXY/git/$NAMESPACE/$2.git/info/lfs/objects/batch"
+}
+# Clones a repo fresh, pulls its LFS files and compares big.bin. Arguments: who, repo.
+clone_and_compare() {
+  rm -rf "$WORK/$2"
+  clone_as "$1" "$PROXY/git/$NAMESPACE/$2.git" "$WORK/$2" &&
+    g_as "$1" -C "$WORK/$2" lfs pull >/dev/null 2>&1 &&
+    [ "$(oid_of "$WORK/$2/big.bin")" = "$BIG_OID" ]
+}
+
+r="$(admin POST "/admin/repos/$NAMESPACE/$REPO/fork" "{\"name\":\"$FORK\",\"ttl\":3600}")"
+COPIED="$(admin_field objects_copied)"
+[ "$r" = "201" ] && [ "$(admin_field parent)" = "$REPO" ] &&
+  [ "$(admin_field remote)" = "$PROXY/git/$NAMESPACE/$FORK.git" ] &&
+  [ "$(admin_field more_objects_remaining)" = "false" ] &&
+  [ "${COPIED:-0}" -ge "${#STORED_OIDS[@]}" ]
+check $? "POST .../fork: 201, write token, ${COPIED:-?} objects copied (got $r)"
+FORK_TOKEN="$(admin_field token)"
+credentials_for "$FORK_TOKEN" forker
+start="$(date +%s)"
+clone_and_compare forker "$FORK"
+check $? "hoard-made fork: fresh clone, git lfs pull, checksum matches ($(($(date +%s) - start))s)"
+r="$(admin POST "/admin/repos/$NAMESPACE/$REPO/copy-from-parent")"
+[ "$r" = "409" ]
+check $? "copy-from-parent on a repo created from the template: 409 (got $r)"
+
+# A fork made outside hoard, with the REST API (the token goes to curl on stdin).
+r="$(printf 'header = "Authorization: Bearer %s"\n' "$ARTIFACTS_API_TOKEN" |
+  curl -s -m 120 -o /dev/null -w '%{http_code}' -K - -X POST \
+    -H "Content-Type: application/json" -d "{\"name\":\"$OTHER_FORK\"}" \
+    "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/artifacts/namespaces/$NAMESPACE/repos/$REPO/fork")"
+[ "$r" = "201" ]
+check $? "fork made with the Artifacts REST API: 201 (got $r)"
+r="$(admin POST "/admin/repos/$NAMESPACE/$OTHER_FORK/tokens" '{"scope":"read","ttl":3600}')"
+OTHER_TOKEN="$(admin_field token)"
+[ "$r" = "201" ] && [ -n "$OTHER_TOKEN" ]
+check $? "read token for it minted through the admin route (got $r)"
+download_batch "$OTHER_TOKEN" "$OTHER_FORK" | grep -q '"code":404'
+check $? "before copy-from-parent: its LFS download batch answers 404 for big.bin"
+r="$(admin POST "/admin/repos/$NAMESPACE/$OTHER_FORK/copy-from-parent" '{}')"
+COPIED="$(admin_field objects_copied)"
+[ "$r" = "200" ] && [ "$(admin_field parent)" = "$REPO" ] &&
+  [ "$(admin_field more_objects_remaining)" = "false" ] &&
+  [ "${COPIED:-0}" -ge "${#STORED_OIDS[@]}" ]
+check $? "POST .../copy-from-parent: 200, parent read from source, ${COPIED:-?} objects copied (got $r)"
+credentials_for "$OTHER_TOKEN" other
+clone_and_compare other "$OTHER_FORK"
+check $? "REST-made fork: fresh clone, git lfs pull, checksum matches"
+r="$(admin POST "/admin/repos/$NAMESPACE/$OTHER_FORK/copy-from-parent" "{\"start_after\":\"not-an-oid\"}")"
+[ "$r" = "400" ]
+check $? "copy-from-parent with a bad cursor: 400 (got $r)"
+
+say "-- 11: delete the repo through the admin route (B7)"
 r="$(admin DELETE "/admin/repos/$NAMESPACE/$REPO")"
 DELETED_COUNT="$(admin_field objects_deleted)"
 [ "$r" = "200" ] && [ "$(admin_field more_objects_remaining)" = "false" ] &&
@@ -381,6 +456,20 @@ check $? "Artifacts stops serving the repo within 30 seconds (info/refs: $r)"
 r="$(admin DELETE "/admin/repos/$NAMESPACE/$REPO")"
 [ "$r" = "200" ] && [ "$(admin_field objects_deleted)" = "0" ]
 check $? "deleting it again is harmless: 200, 0 objects (got $r)"
+
+say "-- 12: forks keep their LFS files after the parent is deleted (B8), then go too"
+clone_and_compare forker "$FORK"
+check $? "hoard-made fork after the parent's deletion: fresh clone, git lfs pull, checksum"
+clone_and_compare other "$OTHER_FORK"
+check $? "REST-made fork after the parent's deletion: fresh clone, git lfs pull, checksum"
+forks_ok=0
+for repo in "$FORK" "$OTHER_FORK"; do
+  r="$(admin DELETE "/admin/repos/$NAMESPACE/$repo")"
+  [ "$r" = "200" ] && [ "$(admin_field more_objects_remaining)" = "false" ] || forks_ok=1
+done
+[ "$forks_ok" -eq 0 ]
+check $? "both forks deleted through the admin route"
+[ "$forks_ok" -eq 0 ] && FORKS_DELETED=1
 
 say "== $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

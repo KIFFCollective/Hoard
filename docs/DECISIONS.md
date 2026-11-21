@@ -226,3 +226,25 @@ One short entry per non-obvious choice. Newest at the bottom.
   operators need one Artifacts credential, not two. `scripts/b2-integration.sh` no longer
   uses wrangler at all; it creates, re-tokens and deletes its repo through the admin
   routes.
+- 2026-11-21: Fork support (B8, SPEC D7) copies LFS objects; hoard never looks a missing
+  object up in a parent (chosen by the maintainer). `POST /admin/repos/:ns/:name/fork
+  { name, ttl? }` forks in Artifacts, copies the parent's R2 objects to the fork's prefix
+  with S3 CopyObject (server side, one Class A operation each), then mints a write token.
+  Order fork, copy, mint, so the token is handed out only after the copy; a failed copy
+  answers 502 and names the routes to finish with, with no retry or rollback (like repo
+  creation). Flagged tradeoff: storage is paid twice for shared objects, in exchange for
+  forks that do not depend on their parent, so repo deletion needs no fork check and a
+  reused parent name cannot change what a fork serves.
+- 2026-11-21: Forks made outside hoard get `POST /admin/repos/:ns/:name/copy-from-parent
+  { start_after? }`, which reads the parent from the repo's `source` and runs the same
+  copy. The same route resumes a capped copy. It answers 409 when the repo is not a fork
+  or its parent is `template`, because every repo made by `POST /admin/repos` is a fork
+  of the template (FINDINGS B8). Flagged: the parent is whichever repo has that name now,
+  so after a deleted parent's name is reused the copy comes from the new repo; the answer
+  names the parent and the README tells operators to check it.
+- 2026-11-21: Copies are capped at 1,000 objects per call (deletes: 5,000) and run one at
+  a time, because a copy takes longer than a delete (3.4 s for 100 MiB, FINDINGS B8). The
+  answer gives `next_start_after` (the last copied oid) as the cursor, and the next call
+  lists with S3 `start-after`. A repeated copy refreshes the destination but changes no
+  bytes, so repeating a call is safe. Not built: parallel copies, or skipping objects the
+  fork already has (one more request per object).
