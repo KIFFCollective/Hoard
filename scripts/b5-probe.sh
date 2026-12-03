@@ -37,7 +37,7 @@ export GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never
 next_minute() { sleep $((61 - $(date +%S | sed 's/^0//'))); }
 stamp() { date -u +%H:%M:%S; }
 
-READ_TOKEN="$(cd "$WORK" && CLOUDFLARE_ACCOUNT_ID="$ACCOUNT_ID" timeout 120 npx --yes wrangler@4.158.0 \
+READ_TOKEN="$(cd "$WORK" && CLOUDFLARE_ACCOUNT_ID="$ACCOUNT_ID" timeout 120 pnpm dlx wrangler@4.158.0 \
   artifacts repos issue-token "$REPO" --namespace "$NAMESPACE" --scope read --ttl 600 --json 2>/dev/null |
   node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s.slice(s.indexOf("{")));console.log((j.result??j).plaintext??"")})')"
 [ -n "$READ_TOKEN" ] || { echo "could not mint a read token"; exit 1; }

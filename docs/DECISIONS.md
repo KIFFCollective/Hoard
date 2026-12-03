@@ -264,3 +264,18 @@ One short entry per non-obvious choice. Newest at the bottom.
     is proven identical to the Worker's value; the other three match what TODO and
     FINDINGS recorded. Nothing was pushed: the next `npm run deploy` sets the same
     values again (six new Worker versions) before `void deploy`.
+- 2026-12-03: hoard moves from npm to pnpm, like every project on the KIFF stack
+  (TECH_STACK section 5). `package-lock.json` and `.npmrc` (`save-exact=true`) are gone;
+  `pnpm-lock.yaml` is committed and `package.json` names `pnpm@12.26.0`. The npm
+  `overrides` moved to `pnpm-workspace.yaml` (`vite` to the vite-plus-core alias, and
+  `@esbuild-kit/core-utils>esbuild`), which also lists `allowBuilds` (esbuild, sharp and
+  workerd allowed, better-sqlite3 refused; trap 9.15). Dependencies use caret ranges;
+  the versions are last-verified floors. The lockfile was made with `pnpm import` from
+  the old `package-lock.json`, so this step installs the same versions as npm did (Void
+  1.6.2, Vite+ 1.5.0); the upgrade is a separate step. `pnpm peers check` reports
+  `vite` as unmet (vite-plus-core 1.5.0 is not `^8`), which npm's override hid; Void
+  1.12's 8.3.x core clears it. CI uses `pnpm/action-setup`, Node 26 and
+  `pnpm install --frozen-lockfile`, and now also runs `pnpm run build`. README,
+  AGENTS.md, env.ts, TODO, the v2 roadmap and the scripts say pnpm; FINDINGS and older
+  DECISIONS entries keep the npm commands they ran. Scripts that ran
+  `npx --yes wrangler@4.158.0` now run `pnpm dlx wrangler@4.158.0` (not rerun).

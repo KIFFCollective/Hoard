@@ -5,15 +5,16 @@ person (accounts, money, decisions).
 
 ## Open now
 
-B5, B6, R7 and B7 (admin routes, deployed 2026-11-08) are done. B8 (fork support) is
-built and passes 58 of 58 integration checks locally (2026-11-21), but is not deployed.
-Next in `docs/roadmap/v2.md` is R8 (garbage collection design). Ask before deploys and
-new resources.
+B5, B6, R7, B7 (admin routes, deployed 2026-11-08) and B8 (fork support) are done and
+deployed. B8 passed 58 of 58 integration checks locally (2026-11-21); no production run
+of B8 is recorded yet. Next in `docs/roadmap/v2.md` is R8 (garbage collection design).
+Ask before deploys and new resources.
 
-- **[Operator] Decide whether to deploy B8.** Deploy with `npm run deploy`, which first
-  pushes the six secrets from Infisical (same values, DECISIONS 2026-12-03). After a
-  deploy, an agent reruns `PROXY=<production URL> bash scripts/b2-integration.sh` (58
-  checks) and records the deployed copy timings in FINDINGS B8.
+- **[Agent] Run the integration test against production** after the next deploy, with
+  `PROXY=<production URL> bash scripts/b2-integration.sh` (58 checks), and record the
+  deployed copy timings in FINDINGS B8. It creates and deletes a throwaway
+  `lfsx-test-b2-<t>` repo, so ask first. Deploy with `pnpm run deploy`, which first
+  pushes the six secrets from Infisical (same values, DECISIONS 2026-12-03).
 - Note: `scripts/b2-integration.sh` loads `ADMIN_TOKEN` from `.env`, so `.env` must
   hold the same value as the hoard under test (local and production now match).
 - **[Operator] Create the `template` repo in each namespace you use** with
@@ -36,7 +37,7 @@ new resources.
   their tag comments when new releases come out (`git ls-remote --tags`).
 - **[Agent] Drop the `@esbuild-kit/core-utils` esbuild override** once drizzle-kit
   stops depending on `@esbuild-kit/esm-loader`. Check at each Void upgrade with
-  `npm ls esbuild`.
+  `pnpm why esbuild`.
 - **[Agent] Rerun `scripts/b2-integration.sh`** after deploys that touch the LFS or
   passthrough code, and after Artifacts announces changes (it includes the token
   contract check from FINDINGS R5).

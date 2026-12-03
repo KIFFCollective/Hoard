@@ -17,21 +17,16 @@
     "secrets": "node scripts/secrets.mjs"
   },
   "dependencies": {
-    "aws4fetch": "1.0.20",
-    "hono": "4.13.17"
+    "aws4fetch": "^1.0.20",
+    "hono": "^4.13.17"
   },
   "devDependencies": {
-    "typescript": "7.0.2",
-    "vite": "npm:@voidzero-dev/vite-plus-core@1.5.0",
-    "vite-plus": "1.5.0",
-    "void": "1.6.2"
+    "typescript": "^7.0.2",
+    "vite": "npm:@voidzero-dev/vite-plus-core@^1.5.0",
+    "vite-plus": "^1.5.0",
+    "void": "^1.6.2"
   },
-  "overrides": {
-    "@esbuild-kit/core-utils": {
-      "esbuild": "0.28.2"
-    },
-    "vite": "npm:@voidzero-dev/vite-plus-core@1.5.0"
-  },
+  "packageManager": "pnpm@12.26.0",
   "secrets": {
     "project": "3b0d8959-9c3f-4470-b4ee-4893a98081c9",
     "path": "/hoard"

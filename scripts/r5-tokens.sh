@@ -31,7 +31,7 @@ say() { echo "$*" | redact; }
 mint() {
   local scope="$1" ttl="$2"
   (cd "$WRANGLER_DIR" && CLOUDFLARE_ACCOUNT_ID="$ACCOUNT_ID" timeout 120 \
-    npx --yes wrangler@4.158.0 artifacts repos issue-token "$ARTIFACTS_REPO" \
+    pnpm dlx wrangler@4.158.0 artifacts repos issue-token "$ARTIFACTS_REPO" \
     --namespace "$ARTIFACTS_NAMESPACE" --scope "$scope" --ttl "$ttl" --json 2>&1)
 }
 plaintext_of() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s.slice(s.indexOf("{")));console.log((j.result??j).plaintext)})'; }

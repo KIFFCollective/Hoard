@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # R4 smoke test: real git-lfs uploads and downloads through presigned R2 URLs.
-# Manual only, never run in CI. Needs the dev server running (npm run dev) or a
+# Manual only, never run in CI. Needs the dev server running (pnpm run dev) or a
 # deployed Worker, and .env with the Artifacts token and the R2 settings. Pushes to
 # the Artifacts repo in .env and writes objects to the R2 bucket in .env.
 #

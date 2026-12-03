@@ -22,7 +22,7 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 READ_TOKEN="$(cd "$WORK" && CLOUDFLARE_ACCOUNT_ID="$ACCOUNT_ID" timeout 120 \
-  npx --yes wrangler@4.158.0 artifacts repos issue-token "$ARTIFACTS_REPO" \
+  pnpm dlx wrangler@4.158.0 artifacts repos issue-token "$ARTIFACTS_REPO" \
   --namespace "$ARTIFACTS_NAMESPACE" --scope read --ttl 600 --json 2>/dev/null |
   node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s.slice(s.indexOf("{")));console.log((j.result??j).plaintext)})')"
 

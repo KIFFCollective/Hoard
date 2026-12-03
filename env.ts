@@ -1,7 +1,7 @@
 import { defineEnv, string } from "void/env";
 
 // Server values. Local values go in .env. The maintainer's production values live in
-// Infisical prod:/hoard and reach the Worker through `npm run deploy`; a self-hosted copy
+// Infisical prod:/hoard and reach the Worker through `pnpm run deploy`; a self-hosted copy
 // sets them with `void secret put <NAME>` (README). Only keys declared here reach the
 // Worker, so the client-side ARTIFACTS_TOKEN in .env stays out of it.
 export default defineEnv({
