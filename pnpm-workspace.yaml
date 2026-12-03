@@ -3,7 +3,7 @@
 
 overrides:
   # Vite+ replaces Vite with its own core build. Ranges, not pins (TECH_STACK.md section 3).
-  vite: npm:@voidzero-dev/vite-plus-core@^8.4.0
+  vite: npm:@voidzero-dev/vite-plus-core@^8.3.8001
   # drizzle-kit (through Void) pulls an old esbuild via @esbuild-kit (TECH_STACK.md trap 9.28).
   "@esbuild-kit/core-utils>esbuild": ^0.28.2
 
@@ -13,21 +13,3 @@ allowBuilds:
   sharp: true
   workerd: true
   better-sqlite3: false
-
-minimumReleaseAgeExclude:
-  - "@void/deploy-cloudflare@1.13.0"
-  - "@void/deploy-core@1.13.0"
-  - "@void/edge@1.13.0"
-  - "@void/isr@1.13.0"
-  - "@void/platform@1.13.0"
-  - "@voidzero-dev/vite-plus-darwin-arm64@1.9.0"
-  - "@voidzero-dev/vite-plus-darwin-x64@1.9.0"
-  - "@voidzero-dev/vite-plus-linux-arm64-gnu@1.9.0"
-  - "@voidzero-dev/vite-plus-linux-arm64-musl@1.9.0"
-  - "@voidzero-dev/vite-plus-linux-x64-gnu@1.9.0"
-  - "@voidzero-dev/vite-plus-linux-x64-musl@1.9.0"
-  - "@voidzero-dev/vite-plus-win32-arm64-msvc@1.9.0"
-  - "@voidzero-dev/vite-plus-win32-x64-msvc@1.9.0"
-  - vite-plus@1.9.0
-  - void@1.13.0
-  - "@voidzero-dev/vite-plus-core@8.4.0"

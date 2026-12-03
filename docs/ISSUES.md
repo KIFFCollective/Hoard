@@ -24,7 +24,7 @@ None filed. Candidates to watch:
   pinned-secrets uploader (`bindingsFromOutput` in `dist/deploy-*.mjs`) has no case for
   the `artifacts` type. Wrangler supports it. Seen 2026-11-07 (FINDINGS R7); not yet
   filed. hoard would move B7 to the binding once this is fixed. Still missing at Void
-  1.13.0 (code read 2026-12-03).
+  1.12.2 and 1.13.0 (code read 2026-12-03).
 - Cloudflare Artifacts: an incompressible file just under 32 MiB (random data, 1 KiB
   under) is rejected with `zlib member compressed data exceeds maximum`, which names no
   file and no limit. Files over 32 MiB get a clear `artifacts_git_receive_pack_object_too_large`
