@@ -255,7 +255,7 @@ These add to `AGENTS.md` and TECH_STACK section 2.
 | D6  | Admin authentication for `/admin/` routes. Decided: one `ADMIN_TOKEN` secret (32+ characters), Bearer, constant-time compare (B7)       | B7 (v2)    |
 | D7  | Fork support. Decided: copy objects to the fork (fork route, and copy-from-parent for forks made elsewhere); no parent lookup (B8)      | R7, B8     |
 | D8  | Cache successful access checks briefly? Decided: no, `info/refs` checks produce no Artifacts events (FINDINGS B5)                       | B5 (v2)    |
-| D9  | Repo management through the REST API with a Cloudflare API token. Void 1.6.2 cannot deploy the binding (FINDINGS R7)                    | R7 (v2)    |
+| D9  | Repo management through the REST API with a Cloudflare API token. Void 1.6.2 to 1.13.0 cannot deploy the binding (FINDINGS R7)          | R7 (v2)    |
 
 ## 9. Acceptance criteria for the experiment
 

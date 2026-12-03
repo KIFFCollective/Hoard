@@ -279,3 +279,27 @@ One short entry per non-obvious choice. Newest at the bottom.
   AGENTS.md, env.ts, TODO, the v2 roadmap and the scripts say pnpm; FINDINGS and older
   DECISIONS entries keep the npm commands they ran. Scripts that ran
   `npx --yes wrangler@4.158.0` now run `pnpm dlx wrangler@4.158.0` (not rerun).
+- 2026-12-03: Upgrade to Void 1.13.0 (from 1.6.2), Vite+ 1.9.0 (from 1.5.0) and
+  vite-plus-core 8.4.0, the latest releases; TypeScript 7.0.2 and aws4fetch 1.0.20 were
+  already latest. Void 1.13.0 and Vite+ 1.9.0 came out the same day and are newer than
+  the stack's last verified set (1.12.2, 1.8.0). The lockfile was regenerated from
+  scratch (trap 9.27). The `vite` override floor is now `^8.4.0`, because Vite+ 1.9.0
+  needs core 8.4.0 and the old floor silently kept 8.3.8001 (docs/STACK_NOTES.md).
+  - hono is no longer a direct dependency: no code imports it, and a listed caret range
+    can install a second copy beside Void's (trap 9.33). Void 1.13.0 asks for
+    `^4.13.19`, so hono 4.13.23 is installed.
+  - The direct `vite` devDependency (the vite-plus-core alias) is gone; the
+    `pnpm-workspace.yaml` override provides it, as in the template.
+  - `vite.config.ts` loads the Void plugin under Vitest too. The `VITEST` switch was
+    needed before Void 1.8.0 (void#762) and is not any more.
+  - Kept: `workers_dev: true`, `preview_urls: false` and `routes: []` (trap 9.22), the
+    esbuild override (drizzle-kit still brings `@esbuild-kit`, trap 9.28), and the REST
+    API for repo management (Void 1.13.0 still cannot deploy the Artifacts binding, trap
+    9.31; SPEC D9).
+  - Checked: `void prepare` (postinstall), `pnpm run check`, `pnpm test` (81 of 81),
+    `pnpm run build`, `pnpm peers check` (no issues), `pnpm run secrets status` (all
+    six "refreshes it"), and `pnpm run dev`: `/api/health` 200, Git `info/refs` and the
+    LFS batch without credentials 401, an admin call with a wrong token 401, and
+    `info/refs` with the expired `.env` token 401 "Token expired" from the real
+    Artifacts answer (B6). Not run: `scripts/b2-integration.sh`, because it creates and
+    deletes a real Artifacts repo and R2 objects, which needs the maintainer's go.

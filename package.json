@@ -17,14 +17,12 @@
     "secrets": "node scripts/secrets.mjs"
   },
   "dependencies": {
-    "aws4fetch": "^1.0.20",
-    "hono": "^4.13.17"
+    "aws4fetch": "^1.0.20"
   },
   "devDependencies": {
     "typescript": "^7.0.2",
-    "vite": "npm:@voidzero-dev/vite-plus-core@^1.5.0",
-    "vite-plus": "^1.5.0",
-    "void": "^1.6.2"
+    "vite-plus": "^1.9.0",
+    "void": "^1.13.0"
   },
   "packageManager": "pnpm@12.26.0",
   "secrets": {
