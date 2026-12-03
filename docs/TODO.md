@@ -10,6 +10,23 @@ deployed. B8 passed 58 of 58 integration checks locally (2026-11-21); no product
 of B8 is recorded yet. Next in `docs/roadmap/v2.md` is R8 (garbage collection design).
 Ask before deploys and new resources.
 
+- **[Operator] Decide how hoard keeps local development values.** Today the root `.env`
+  holds real outside credentials, and several are the production values (same R2
+  bucket `lfsx-test` and key pair, same `ADMIN_TOKEN`, which `scripts/b2-integration.sh`
+  needs to match the hoard under test). TECH_STACK module 8.8 would add `varlock` and
+  `@varlock/infisical-plugin` (two new dev dependencies), an `env/.env.schema`, and
+  `dev:/hoard` values in Infisical that differ from production: a separate dev R2 bucket
+  and key pair and a dev Artifacts token (new Cloudflare resources), and a generated dev
+  `ADMIN_TOKEN`. `pnpm run dev` becomes `varlock run -- vp dev`; the bash scripts that
+  read `.env` need `varlock run --` or `pnpm run env`, and production runs of
+  `b2-integration.sh` need the production `ADMIN_TOKEN` passed in. Contributors without
+  Infisical would put their own keys in `env/.env.local` instead of `.env`. Until then
+  AGENTS.md keeps dev values in `.env`.
+- **[Operator] Merge `docs/STACK_NOTES.md` into the master TECH_STACK.md** (Pancakes
+  repo), then `pancakes update` brings it back here.
+- **[Operator] Decide whether to deploy the pnpm and Void 1.12.2 changes.**
+  `pnpm run deploy` pushes the six secrets (same values, six new Worker versions), then
+  runs `void deploy`.
 - **[Agent] Run the integration test against production** after the next deploy, with
   `PROXY=<production URL> bash scripts/b2-integration.sh` (58 checks), and record the
   deployed copy timings in FINDINGS B8. It creates and deletes a throwaway
@@ -23,6 +40,13 @@ Ask before deploys and new resources.
 
 ## Maintenance
 
+- **[Agent] Upgrade to Void 1.13.0 and Vite+ 1.9.0** once `pnpm update --latest` offers
+  them (held by pnpm's minimum release age on 2026-12-03, DECISIONS). Raise the `vite`
+  override in `pnpm-workspace.yaml` to `^8.4.0` at the same time, and check that hono
+  moves to 4.13.23 (docs/STACK_NOTES.md). Do not use `pnpm add pkg@version` to get
+  there early: it writes `minimumReleaseAgeExclude` entries.
+- **[Agent] Merge template changes** with `pnpm dlx github:KIFFCollective/Pancakes
+  update` (pancakes-update skill) when the stack template moves on.
 - **[Agent] Recheck Artifacts operations against the first invoice** (after the first
   billed month, which starts 2026-11-12). Compare the billed operation count with
   `bash scripts/b5-usage.sh <month start>`. If they differ, revisit SPEC D8 (FINDINGS
@@ -54,7 +78,3 @@ should keep this list accurate but not raise these items in summaries or ask abo
 - **[Operator] Draft and file the Artifacts issues** in `docs/ISSUES.md` (token status
   codes or a token check; the vague zlib error near 32 MiB). Add the links there and in
   `docs/REFERENCES.md` once filed.
-- **[Operator] Update the master TECH_STACK.md** with the new pins (Void 1.6.2, Vite+
-  1.5.0, hono 4.13.17), the `.cloudflare/` build output, the esbuild override, and the
-  need for `cloudflare.workers_dev: true` on a first deploy (see DECISIONS 2026-11-06),
-  then pull it into this project. The local copy still says Void 1.4.0.

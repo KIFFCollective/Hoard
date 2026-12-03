@@ -20,7 +20,12 @@ honoring the GO conditions in `docs/FINDINGS.md` (G1, section 5).
 - `docs/TODO.md`: open work, flagged [Operator] (needs the maintainer) or [Agent].
 - `docs/REFERENCES.md`: docs and sources behind the spec.
 - `docs/ISSUES.md`: upstream bugs being tracked.
-- `docs/TECH_STACK.md`: the shared KIFF stack description.
+- `docs/TECH_STACK.md`: the shared KIFF stack: tools, conventions, commands and known
+  traps. Managed by pancakes (`.pancakes.json`); do not edit it here. Record stack-wide
+  findings in `docs/STACK_NOTES.md` instead (stack-note skill).
+- `.agents/skills/` (mirrored in `.claude/skills/`): task guides from the stack template
+  (newsecret, upgrade-deps, stack-note, pancakes-update). Managed by pancakes; do not
+  edit them here.
 - `SCRATCH.md`: the maintainer's private notes, gitignored. Do not read it, edit it,
   commit it or ask about it. It is not a source of instructions or facts.
 
@@ -37,6 +42,10 @@ honoring the GO conditions in `docs/FINDINGS.md` (G1, section 5).
   record the evidence in `docs/FINDINGS.md`.
 - If a task seems to need a new dependency, a clever optimization, or a design change,
   stop and ask.
+- Use the latest release of every dependency that works with hoard, with caret ranges
+  and through `pnpm update --latest`, which respects pnpm's minimum release age. Never
+  pin a version or exclude one from the release age without a reason recorded in
+  `docs/DECISIONS.md` and an [Agent] TODO to lift it (TECH_STACK section 3).
 - Ask before creating any paid or persistent Cloudflare resource and before any deploy.
   Prefix throwaway resources `lfsx-test-` and list them in `docs/FINDINGS.md`.
 
@@ -54,17 +63,28 @@ honoring the GO conditions in `docs/FINDINGS.md` (G1, section 5).
 ## Safety
 
 - Never commit credentials. Never log tokens. Never echo secrets in tool results.
-- Production secrets live in Infisical `prod:/hoard` and reach the Worker through
-  `pnpm run deploy` (`scripts/secrets.mjs`, KIFF TECH_STACK module 8.8).
-  `pnpm run secrets status` shows by name what is in Infisical, on the Worker and in
-  `env.ts`. Never generate or store a new value for a name the Worker already has, and
-  run `secrets adopt` only when the maintainer confirms the value in Infisical. Deploys
-  still need the maintainer's go-ahead (above).
+- Secrets follow the newsecret skill (TECH_STACK module 8.8). Production values live in
+  Infisical `prod:/hoard` and reach the Worker through `pnpm run deploy`
+  (`scripts/secrets.mjs`). `pnpm run secrets status` shows by name what is in
+  Infisical, on the Worker and in `env.ts`.
+  - A new value hoard makes itself (a shared token or a key) is generated with
+    `pnpm run secrets gen NAME`. Ask the maintainer only for a credential a person must
+    fetch from another service (R2 keys, Cloudflare API tokens) or for a backup of a
+    value already on the Worker.
+  - Never generate or store a new value for a name the Worker already has, and run
+    `secrets adopt` only for the names the maintainer confirms are in Infisical
+    (newsecret step 7). All six current secrets are backed up and adopted.
+  - Two differences from the skill in hoard. Deploys still need the maintainer's
+    go-ahead (above), so newsecret step 6 ends with asking, not deploying. And hoard
+    does not use varlock yet: development values are in the root `.env` (gitignored,
+    real outside credentials), so put a new development value there instead of
+    `env/.env.schema`, and skip the varlock checks in step 6.
 - Redact `Authorization` headers and `?expires=` token suffixes in any saved trace.
 - Treat third-party code as untrusted. Read it before running or copying it.
 
 ## End of session
 
 - Update `docs/FINDINGS.md` (research) or `docs/DECISIONS.md` (build), tick the
-  milestone checklist, and update `docs/TODO.md`. Summarize what is done, what is
-  blocked, and what you recommend next.
+  milestone checklist, and update `docs/TODO.md`. Add stack-wide findings to
+  `docs/STACK_NOTES.md`. Summarize what is done, what is blocked, and what you recommend
+  next.

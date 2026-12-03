@@ -1,45 +1,47 @@
 # Stack notes
 
-Findings from hoard that apply to every project on the KIFF Full Stack Cloudflare stack.
-The maintainer merges them into the master `TECH_STACK.md`; do not edit
-`docs/TECH_STACK.md` here.
+Findings from this project that may apply to every project on the stack: traps, fixes,
+version facts. One dated entry each, newest at the bottom. The stack maintainer collects
+these into the master `TECH_STACK.md`; do not edit `docs/TECH_STACK.md` here, because
+`pancakes update` replaces it.
 
-## 2026-12-03: npm to pnpm, Void 1.6.2 to 1.12.2, Vite+ 1.5.0 to 1.8.0
+Format: `- YYYY-MM-DD: what happened, what fixed it, versions involved.`
 
-- **Void 1.13.0 widens its hono range to `^4.13.19`** (1.12.2 holds
-  `>=4.13.19 <4.13.20`, trap 9.33). Tried in hoard, then held back by pnpm's release
-  age (below): a fresh lockfile installed hono 4.13.23, with the hardening and security
+- 2026-12-03: **Void 1.13.0 widens its hono range to `^4.13.19`** (1.12.2 holds
+  `>=4.13.19 <4.13.20`, trap 9.33). Tried in hoard, then held back by pnpm's release age
+  (below): a fresh lockfile installed hono 4.13.23, with the hardening and security
   releases, and `pnpm run check`, `pnpm test` and `pnpm run build` passed. The hold in
   section 3 and trap 9.33 can be lifted at 1.13.0. Still do not list hono in
   `package.json` unless code imports it.
-- **Vite+ 1.9.0 depends on vite-plus-core 8.4.0.** With the template's override
-  (`vite: npm:@voidzero-dev/vite-plus-core@^8.3.8001`) and an existing lockfile,
-  `pnpm add -D vite-plus@^1.9.0` kept core 8.3.8001 everywhere and `pnpm peers check`
-  still reported no issues, so the mismatch is silent. Raise the override floor to
-  `^8.4.0` and regenerate the lockfile.
-- **pnpm 12.26.0 has a default minimum release age, and `pnpm add pkg@<range>`
-  bypasses it silently.** On the day Void 1.13.0 and Vite+ 1.9.0 came out,
+- 2026-12-03: **Vite+ 1.9.0 depends on vite-plus-core 8.4.0.** With the template's
+  override (`vite: npm:@voidzero-dev/vite-plus-core@^8.3.8001`) and an existing
+  lockfile, `pnpm add -D vite-plus@^1.9.0` kept core 8.3.8001 everywhere and `pnpm peers
+  check` still reported no issues, so the mismatch is silent. Raise the override floor
+  to `^8.4.0` and regenerate the lockfile.
+- 2026-12-03: **pnpm 12.26.0 has a default minimum release age, and `pnpm add
+  pkg@<range>` bypasses it silently.** On the day Void 1.13.0 and Vite+ 1.9.0 came out,
   `pnpm outdated` and `pnpm update --latest` offered only 1.12.2 and 1.8.0 (`pnpm config
-  get minimumReleaseAge` prints `undefined`, so the default is built in).
-  `pnpm add -D void@^1.13.0 vite-plus@^1.9.0` installed them anyway and wrote a
+  get minimumReleaseAge` prints `undefined`, so the default is built in). `pnpm add -D
+  void@^1.13.0 vite-plus@^1.9.0` installed them anyway and wrote a
   `minimumReleaseAgeExclude` list of 16 exact versions into `pnpm-workspace.yaml`, with
   no prompt and no message. Check `pnpm-workspace.yaml` after any `pnpm add` with a
   version, and treat `pnpm update --latest` as the source of "latest that pnpm allows".
   The stack's version policy could say whether same-day releases are wanted at all.
-- **Switching an npm project to pnpm without upgrading:** `pnpm import` (pnpm 12.26.0)
-  turns `package-lock.json` into a `pnpm-lock.yaml` with the same versions, so the switch
-  and the upgrade can be separate, checkable steps. Delete `node_modules` before the
-  first `pnpm install`. `pnpm peers check` then showed `vite` unmet at vite-plus-core
-  1.5.0 (not `^8`), which npm's override had hidden.
-- **Trap 9.31 still holds at Void 1.12.2 and 1.13.0.** The pinned-secrets uploader
-  (`bindingsFromOutput` in `dist/deploy-*.mjs`) has no `artifacts` case (code read
-  2026-12-03, not a live deploy).
-- **Trap 9.28 still holds at Void 1.12.2 and 1.13.0.** drizzle-kit still brings
-  `@esbuild-kit/core-utils`; with the override, `pnpm why esbuild` shows 0.25.12 (from
-  drizzle-kit directly) and 0.28.2, and no 0.18.20.
-- **Build output moved to `.cloudflare/output/v1/`** (it was `v0/` at Void 1.6.2). Only
-  matters to scripts that read the bundle path; `.cloudflare/` stays ignored.
-- **Stopping `pnpm run dev` from an agent on Windows.** Stopping the background shell
-  left `vp dev` and its `workerd.exe` child running and holding the port. Find the
-  listener (`Get-NetTCPConnection -LocalPort <port> -State Listen`), check its command
-  line names the project, and stop it and its children.
+- 2026-12-03: **Switching an npm project to pnpm without upgrading:** `pnpm import`
+  (pnpm 12.26.0) turns `package-lock.json` into a `pnpm-lock.yaml` with the same
+  versions, so the switch and the upgrade can be separate, checkable steps. Delete
+  `node_modules` before the first `pnpm install`. `pnpm peers check` then showed `vite`
+  unmet at vite-plus-core 1.5.0 (not `^8`), which npm's override had hidden.
+- 2026-12-03: **Trap 9.31 still holds at Void 1.12.2 and 1.13.0.** The pinned-secrets
+  uploader (`bindingsFromOutput` in `dist/deploy-*.mjs`) has no `artifacts` case (code
+  read 2026-12-03, not a live deploy).
+- 2026-12-03: **Trap 9.28 still holds at Void 1.12.2 and 1.13.0.** drizzle-kit still
+  brings `@esbuild-kit/core-utils`; with the override, `pnpm why esbuild` shows 0.25.12
+  (from drizzle-kit directly) and 0.28.2, and no 0.18.20.
+- 2026-12-03: **Build output moved to `.cloudflare/output/v1/`** (it was `v0/` at Void
+  1.6.2). Only matters to scripts that read the bundle path; `.cloudflare/` stays
+  ignored.
+- 2026-12-03: **Stopping `pnpm run dev` from an agent on Windows.** Stopping the
+  background shell left `vp dev` and its `workerd.exe` child running and holding the
+  port. Find the listener (`Get-NetTCPConnection -LocalPort <port> -State Listen`),
+  check its command line names the project, and stop it and its children.

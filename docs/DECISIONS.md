@@ -309,3 +309,28 @@ One short entry per non-obvious choice. Newest at the bottom.
     and `info/refs` with the expired `.env` token 401 "Token expired" from the real
     Artifacts answer (B6). Not run: `scripts/b2-integration.sh`, because it creates and
     deletes a real Artifacts repo and R2 objects, which needs the maintainer's go.
+- 2026-12-03: hoard is connected to the KIFF stack template with
+  `pnpm dlx github:KIFFCollective/Pancakes adopt fullstack-cloudflare` (template commit
+  `95e971f`, recorded in `.pancakes.json`). `docs/TECH_STACK.md` is now the managed copy
+  (Void 1.12.2 era) instead of the hand copy from 2026-11-05; that copy held only
+  generic stack text, so nothing moved out of it, but SPEC section 4 now lists what
+  hoard does not take from the template (Svelte, zod, D1, varlock). The skills
+  (newsecret, upgrade-deps, stack-note, pancakes-update) are in `.agents/skills/` and
+  `.claude/skills/`; `scripts/secrets.mjs` already matched the template.
+  - Taken from the template: the fmt ignores for `docs/TECH_STACK.md`, `.agents/**` and
+    `.claude/**` (so `pnpm run fix` never edits template-owned files), `*.ts` in the
+    tsconfig `include`, `pnpm-lock.yaml` in `.gitattributes`, and the `docs/STACK_NOTES.md`
+    header and entry format.
+  - Kept as hoard's own: AGENTS.md (now pointing at the managed files and the skills,
+    with the version policy, and with secrets rules that follow newsecret except that
+    deploys still need the maintainer's go-ahead and development values stay in a
+    plain `.env`), the SHA-pinned CI workflow (a superset of the template's), the
+    `void.config.ts` without `cloudflare.name` (the Worker name already resolves to
+    `hoard`; adding it is a deploy-facing change for no gain), `esModuleInterop`, and
+    `SCRATCH.md` in `.gitignore`.
+  - Not taken: the varlock `dev` and `env` scripts and `"varlock"` block (pending the
+    maintainer's decision on local values), `db:generate` and the Drizzle lines in
+    `.editorconfig` and `.gitattributes` (no D1), and the starter files and Svelte and
+    zod dependencies (hoard has no UI).
+  - Removed a stale comment in `void.config.ts` about an R2 binding planned in R4; hoard
+    reaches R2 through the S3 API (SPEC section 4).

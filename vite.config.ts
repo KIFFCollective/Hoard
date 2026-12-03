@@ -4,9 +4,16 @@ import { voidPlugin } from "void";
 export default defineConfig({
   // No Svelte plugin: hoard has no pages (docs/SPEC.md section 4).
   plugins: [voidPlugin()],
-  // Leave legal text and generated files exactly as they are.
+  // Leave legal text, generated files and the files pancakes manages exactly as they are.
   fmt: {
-    ignorePatterns: ["LICENSE.md", "AGENTS.md", "dist/**"],
+    ignorePatterns: [
+      "LICENSE.md",
+      "AGENTS.md",
+      "docs/TECH_STACK.md",
+      ".agents/**",
+      ".claude/**",
+      "dist/**",
+    ],
   },
   // `vp check` type-checks .ts files only when both options are on (Vite+ docs).
   lint: {
