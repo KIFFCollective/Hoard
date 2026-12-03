@@ -129,8 +129,12 @@ File contents never pass through the Worker.
 4. Deploy.
 
    ```
-   npx void deploy
+   npm run deploy
    ```
+
+   This runs `scripts/secrets.mjs push` and then `void deploy`. The push step copies the
+   maintainer's values from Infisical. Without Infisical credentials it prints a warning
+   and does nothing, so for your own copy it is the same as `npx void deploy`.
 
    hoard is then served at `https://hoard.<your-subdomain>.workers.dev`.
    `void.config.ts` sets `cloudflare.workers_dev: true`. Without it the workers.dev URL

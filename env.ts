@@ -1,8 +1,9 @@
 import { defineEnv, string } from "void/env";
 
-// Server values. Set production values with `void secret put <NAME>`; local values go in
-// .env. Only keys declared here reach the Worker, so the client-side ARTIFACTS_TOKEN in
-// .env stays out of it.
+// Server values. Local values go in .env. The maintainer's production values live in
+// Infisical prod:/hoard and reach the Worker through `npm run deploy`; a self-hosted copy
+// sets them with `void secret put <NAME>` (README). Only keys declared here reach the
+// Worker, so the client-side ARTIFACTS_TOKEN in .env stays out of it.
 export default defineEnv({
   // Cloudflare account ID. Builds the Artifacts host
   // (https://<ACCOUNT_ID>.artifacts.cloudflare.net) and the R2 S3 API host

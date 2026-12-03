@@ -10,9 +10,10 @@ built and passes 58 of 58 integration checks locally (2026-11-21), but is not de
 Next in `docs/roadmap/v2.md` is R8 (garbage collection design). Ask before deploys and
 new resources.
 
-- **[Operator] Decide whether to deploy B8.** After a deploy, an agent reruns
-  `PROXY=<production URL> bash scripts/b2-integration.sh` (58 checks) and records the
-  deployed copy timings in FINDINGS B8.
+- **[Operator] Decide whether to deploy B8.** Deploy with `npm run deploy`, which first
+  pushes the six secrets from Infisical (same values, DECISIONS 2026-12-03). After a
+  deploy, an agent reruns `PROXY=<production URL> bash scripts/b2-integration.sh` (58
+  checks) and records the deployed copy timings in FINDINGS B8.
 - Note: `scripts/b2-integration.sh` loads `ADMIN_TOKEN` from `.env`, so `.env` must
   hold the same value as the hoard under test (local and production now match).
 - **[Operator] Create the `template` repo in each namespace you use** with

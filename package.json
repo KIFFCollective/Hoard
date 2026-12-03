@@ -12,8 +12,9 @@
     "check": "vp check",
     "fix": "vp check --fix",
     "test": "vp test run",
-    "deploy": "void deploy",
-    "postinstall": "void prepare"
+    "deploy": "node scripts/secrets.mjs push && void deploy",
+    "postinstall": "void prepare",
+    "secrets": "node scripts/secrets.mjs"
   },
   "dependencies": {
     "aws4fetch": "1.0.20",
@@ -30,5 +31,9 @@
       "esbuild": "0.28.2"
     },
     "vite": "npm:@voidzero-dev/vite-plus-core@1.5.0"
+  },
+  "secrets": {
+    "project": "3b0d8959-9c3f-4470-b4ee-4893a98081c9",
+    "path": "/hoard"
   }
 }

@@ -248,3 +248,19 @@ One short entry per non-obvious choice. Newest at the bottom.
   lists with S3 `start-after`. A repeated copy refreshes the destination but changes no
   bytes, so repeating a call is safe. Not built: parallel copies, or skipping objects the
   fork already has (one more request per object).
+- 2026-12-03: Production secrets move to the KIFF Infisical flow (TECH_STACK module
+  8.8): `scripts/secrets.mjs`, values in Infisical `prod:/hoard`, `npm run deploy` runs
+  `secrets push` and then `void deploy`. Push never replaces a Worker secret it did not
+  set, so the six existing secrets (`ACCOUNT_ID`, `R2_LFS_BUCKET`, `R2_ACCESS_KEY`,
+  `R2_SECRET_ACCESS_KEY`, `ARTIFACTS_API_TOKEN`, `ADMIN_TOKEN`) stay as they are until
+  the maintainer confirms a backed-up value and it is adopted. None of them encrypts or
+  signs stored data, so a lost one is re-issued, not unrecoverable. A self-hosted copy
+  without Infisical credentials deploys as before: push skips itself.
+  - The six values were copied from `.env` into Infisical and adopted the same day,
+    after checks that printed no value: `ACCOUNT_ID` equals the Worker's account,
+    `R2_LFS_BUCKET` is `lfsx-test`, the `.env` `ADMIN_TOKEN` passes production's admin
+    auth (a wrong token gets 401), the R2 key pair lists `lfsx-test` (200), and
+    `ARTIFACTS_API_TOKEN` is active and reads `test/template` (200). Only `ADMIN_TOKEN`
+    is proven identical to the Worker's value; the other three match what TODO and
+    FINDINGS recorded. Nothing was pushed: the next `npm run deploy` sets the same
+    values again (six new Worker versions) before `void deploy`.

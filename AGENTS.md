@@ -54,6 +54,12 @@ honoring the GO conditions in `docs/FINDINGS.md` (G1, section 5).
 ## Safety
 
 - Never commit credentials. Never log tokens. Never echo secrets in tool results.
+- Production secrets live in Infisical `prod:/hoard` and reach the Worker through
+  `npm run deploy` (`scripts/secrets.mjs`, KIFF TECH_STACK module 8.8).
+  `npm run secrets status` shows by name what is in Infisical, on the Worker and in
+  `env.ts`. Never generate or store a new value for a name the Worker already has, and
+  run `secrets adopt` only when the maintainer confirms the value in Infisical. Deploys
+  still need the maintainer's go-ahead (above).
 - Redact `Authorization` headers and `?expires=` token suffixes in any saved trace.
 - Treat third-party code as untrusted. Read it before running or copying it.
 
