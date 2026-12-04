@@ -9,7 +9,7 @@
     "dev": "vp dev",
     "build": "vp build",
     "preview": "vp preview",
-    "check": "vp check",
+    "check": "vp check --quiet && vp test run --reporter=dot",
     "fix": "vp check --fix",
     "test": "vp test run",
     "deploy": "node scripts/secrets.mjs push && void deploy",
