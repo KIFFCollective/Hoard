@@ -334,3 +334,8 @@ One short entry per non-obvious choice. Newest at the bottom.
     zod dependencies (hoard has no UI).
   - Removed a stale comment in `void.config.ts` about an R2 binding planned in R4; hoard
     reaches R2 through the S3 API (SPEC section 4).
+- 2026-12-03: Deployed with `pnpm run deploy` on the maintainer's go-ahead. `secrets
+  push` set the six secrets again (same values, six new Worker versions), then
+  `void deploy` uploaded the Void 1.12.2 build. `scripts/b2-integration.sh` passed 58 of
+  58 locally and then against production (FINDINGS B8). Moving local development values
+  to varlock and Infisical (module 8.8) is filed for later (TODO, "Later").

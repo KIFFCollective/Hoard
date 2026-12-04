@@ -24,6 +24,7 @@ Everything created for the experiment, so it can be deleted. Prefix `lfsx-test-`
 | `test/template`  | Artifacts repo (namespace `test`): the namespace's template for `POST /admin/repos` (B7), created with `scripts/create-repo.sh template`. Kept on purpose, approved by the maintainer. Its 1 hour write token was written to a scratchpad file and never printed.                                                                                                              | 2026-11-08 | Keep while namespace `test` is in use. Otherwise delete it with the REST API (`DELETE .../artifacts/namespaces/test/repos/template`) or in the dashboard. |
 | B7 probe repos   | `lfsx-test-b7-<t>-parent`, `-fork` and `lfsx-test-b7-lag-<t>` (REST probes), the integration runs' `lfsx-test-b2-1794127549`, `lfsx-test-b2-1794127697` (local) and `lfsx-test-b2-1794137514` (deployed; `-1794137329` was refused before creation), all in namespace `test`, and R2 objects under `test/lfsx-test-b7-r2-<t>/`. All deleted by the probes and the admin route. | 2026-11-08 | Already deleted. Their tokens died with the repos.                                                                                                        |
 | R5 test tokens   | Four Artifacts tokens for `test/test` minted by `scripts/r5-tokens.sh`: read 60 s, read 600 s, write 600 s, read 2 days (expires 2026-11-09). Values never printed or stored.                                                                                                                                                                                                  | 2026-11-07 | They expire on their own. To revoke earlier: dashboard (Artifacts, repo, tokens).                                                                         |
+| 2026-12-03 runs  | Integration runs after the pnpm and Void 1.12.2 upgrade: `lfsx-test-b2-1796340012` (local) and `lfsx-test-b2-1796346706` (deployed), each with a hoard-made fork, a REST-made fork, their short-lived tokens and R2 objects under their prefixes in `lfsx-test`. All deleted by the script through the admin route.                                                            | 2026-12-03 | Already deleted. Their tokens died with the repos.                                                                                                        |
 
 ## Wrong assumptions
 
@@ -1462,6 +1463,17 @@ parent is the template. Second run: 58 of 58 passed. The B8 checks:
 Not exercised against the real services: the per-call cap of 1,000 copies and the
 `start_after` resume path (unit tests only; the real `start-after` behaviour is in the
 probe above), and the failure messages after a partial fork.
+
+### Integration results after the pnpm and Void 1.12.2 upgrade (2026-12-03)
+
+`scripts/b2-integration.sh` with the default 50 MB large file, Void 1.12.2, Vite+ 1.8.0:
+
+- Local (`pnpm run dev`): 58 of 58 passed.
+- Deployed (`https://hoard.<subdomain>.workers.dev`, right after `pnpm run deploy`): 58
+  of 58 passed. This is the first recorded production run of the B8 checks. The
+  hoard-made fork copied 1 object (the 50 MB file) and its fresh clone with
+  `git lfs pull` took 7 s, the same as locally. The script does not time the copy call
+  itself, so the deployed copy time is still not measured separately.
 
 ### What it means
 
