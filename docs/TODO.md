@@ -11,13 +11,18 @@ integration test passed 58 of 58 locally and against production (FINDINGS B8). R
 (garbage collection design) is written (FINDINGS R8). Next in `docs/roadmap/v2.md` is
 B9, which waits for the decision below. Ask before deploys and new resources.
 
-- **\[Operator\] Answer the R8 open questions** (FINDINGS R8, end): build mark and sweep
-  or stop at the orphan-prefix sweep, the reference policy, the grace period (14 days
-  proposed), the upload batch change, delete or `trash/` with a lifecycle rule, and how
-  often to run it. Then settle SPEC D5 and start B9.
+- **\[Operator\] Answer the remaining R8 questions** (FINDINGS R8, end). Decided
+  2026-12-05: full mark and sweep, 14 day grace, `.trash/` plus an R2 lifecycle rule,
+  scheduled run. Still open: the reference policy, accepting the upload batch change,
+  trash retention (30 days proposed), the scheduled runner and its credential (GitHub
+  Actions with a `GC_TOKEN` recommended), and whether repo deletion also uses trash.
+  B9 starts after these.
 - **[Agent] In B9, probe whether R2 honors a conditional `DeleteObject`**
   (`If-Unmodified-Since` or `If-Match`) with a throwaway `lfsx-test-` object. If it does,
-  use it to close the HEAD-then-DELETE window (FINDINGS R8, race 3).
+  use it to close the HEAD-then-move window (FINDINGS R8, race 3).
+- **\[Operator\] Before B9's first real sweep, add the R2 lifecycle rule** for the
+  `.trash/` prefix (30 days unless decided otherwise) on the LFS bucket. It is a bucket
+  setting, so an agent proposes the exact command and the maintainer runs or approves it.
 
 - Note: `scripts/b2-integration.sh` loads `ADMIN_TOKEN` from `.env`, so `.env` must
   hold the same value as the hoard under test (local and production now match).

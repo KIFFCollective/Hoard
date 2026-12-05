@@ -1498,8 +1498,10 @@ Date: 2026-12-05. Design only: no deletion code, no deploy, and no Cloudflare re
 created or changed (nothing to add to the resources table). Evidence comes from hoard's
 own code and earlier findings, a local git-lfs experiment (`scripts/r8-lsfiles.sh`, no
 network), the git and git-lfs manuals shipped with git 2.53.0 and git-lfs 3.7.1, and the
-Cloudflare docs. Settles SPEC D5 once the maintainer answers the open questions at the
-end.
+Cloudflare docs. The maintainer's decisions of 2026-12-05 (full mark and sweep, 14 day
+grace, trash with a lifecycle rule, a scheduled run) are recorded under "Decisions" at
+the end and folded into the recommended approach. SPEC D5 is settled except for the open
+questions listed there.
 
 ### Sources
 
@@ -1632,7 +1634,8 @@ destination (FINDINGS B8), so a fresh fork is fully protected by the grace perio
 
 ### Grace period
 
-Proposed: 14 days by R2 `LastModified`, with the batch refresh age at 13 days.
+Decided (2026-12-05): 14 days by R2 `LastModified`, with the batch refresh age at 13 days.
+The reasoning that led to the proposal:
 
 - The grace only has to cover the gap between an upload and its commit landing: seconds
   normally; hours to days when a push is refused (non-fast-forward, 64 MiB pack limit)
@@ -1662,90 +1665,146 @@ without hoard recording references itself at push time (a hook on receive-pack, 
 hoard does not have and would need new state). An operator who wants old history kept
 can tag it before rewriting.
 
-### Recommended approach
+### Recommended approach (updated with the 2026-12-05 decisions)
 
-(b+) now, and (c) with the three race fixes, run by the operator, dry run by default:
+(b+) and (c) together, with the three race fixes, run on a schedule, moving candidates
+to `.trash/` instead of deleting them, dry run by default:
 
 1. Upload batch change (in hoard): answer "exists" only for objects younger than the
-   refresh age; otherwise hand out an upload URL. Small, unit-testable, ships before
-   any sweep runs. Without it, (c) is not safe.
-2. `scripts/gc.ts` (operator, on their machine, like the existing probes). For each repo
-   (from `GET /namespaces/:ns/repos`, or one named repo):
+   refresh age (13 days); otherwise hand out an upload URL. Small, unit-testable, ships
+   before any sweep runs. Without it, (c) is not safe. (Still open: question 2 below.)
+2. `scripts/gc.ts`, the mark step, run by a scheduled job (see "Where the scheduled run
+   happens"). For each repo (from `GET /namespaces/:ns/repos`, or one named repo):
    - mint a 10 minute read token through `POST /admin/repos/:ns/:name/tokens`;
    - `git clone --mirror` through hoard into a temporary directory, then
      `git lfs ls-files --all --json` for the referenced oids;
    - list the repo's objects through a new admin route (key, size, `LastModified`), and
-     compute candidates: unreferenced and older than the grace;
-   - print the candidates (dry run, the default). With `--delete`, send them in batches
-     to a new admin route that, per oid, HEADs the object, skips it if it is now younger
-     than the grace, deletes it otherwise, and logs each deletion (oid, size,
-     `LastModified`, never a token).
+     compute candidates: unreferenced and older than 14 days;
+   - print the candidates (dry run, the default). With `--sweep`, send them in batches
+     to a new admin route that moves them to trash (below) and logs each move (oid,
+     size, `LastModified`, never a token).
    - Also report orphan prefixes (G2): R2 prefixes under a namespace with no repo of that
-     name. Delete them under the same grace rule, through the existing delete logic.
-3. A run aborts deletions after one hour and refuses to touch a repo whose mirror clone
-   or `ls-files` failed (fail closed: no reference list means no deletions).
+     name. Move their objects to trash under the same 14 day rule.
+3. The sweep route, per oid: HEAD the object and skip it if it is now younger than 14
+   days (race 3); `CopyObject` it to `.trash/<namespace>/<repo>/<oid>`; then DELETE the
+   original. If the copy fails, the original is left in place (fail closed). At most
+   1,000 oids per call.
+4. A run stops sweeping after one hour, and never sweeps a repo whose mirror clone or
+   `ls-files` failed (no reference list means no candidates).
+5. An R2 lifecycle rule on the bucket, prefix `.trash/`, expires objects after 30 days
+   (proposed; question 4). R2 removes them "typically within 24 hours" after that
+   (lifecycle docs). The rule is a bucket setting: the operator adds it with
+   `wrangler r2 bucket lifecycle add` before the first real sweep, after confirming the
+   prefix is exactly `.trash/` (a rule with no prefix would expire every LFS object).
+6. Restoring is an operator action: copy `.trash/<namespace>/<repo>/<oid>` back to
+   `<namespace>/<repo>/<oid>`. B9 adds an admin route or a README recipe for it.
 
-Why run it from the operator's machine: the Worker cannot run git, and Artifacts offers
-no API to read commits (sources above). The script needs only git, git-lfs and
-`ADMIN_TOKEN`, all of which an operator already has; R2 keys stay inside the Worker.
+#### Why `.trash/` and not `trash/`
 
-Flagged tradeoff (simplicity versus correctness):
+R2 keys start with the namespace. `trash` is a valid Artifacts namespace name (letter or
+digit first, SPEC 6), so objects of a namespace called `trash` would live under
+`trash/<repo>/<oid>`, and a lifecycle rule on `trash/` would expire them. A leading `.`
+is not allowed in a namespace (`server/names.ts`), so `.trash/` can never collide with
+repo data. This follows the decision to use a trash prefix; only the spelling differs.
 
-- Simpler: stop at (b+). No change to the upload path and no reference scanning, and no
-  way to delete a needed object. Storage of G3, G4 and G5 grows forever, which at G1
-  volumes is cents to a few dollars a month.
-- More correct: (c) frees G3 to G5 but needs all three fixes, and still has a window of
-  milliseconds between the HEAD and the DELETE in race 3 unless R2 supports conditional
-  deletes. The worst case is one object missing for one commit, repairable with
-  `git lfs push --all origin` from any clone that has it.
+#### Where the scheduled run happens
+
+The mark step needs git and git-lfs. A Worker, including a Cron Trigger, cannot run
+them, and Artifacts has no API to read commits or refs (sources above). Options:
+
+| Option                                                            | How the mark step runs                                                 | Tradeoff                                                                                                                                                                                     |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A. GitHub Actions scheduled workflow (recommended)                | `scripts/gc.ts` on a GitHub runner (git and git-lfs installed), weekly | No new Cloudflare resource; reuses the CI setup. A hoard credential that can sweep must be stored as a GitHub secret, and GitHub's scheduler can start late (check its rules in B9).         |
+| B. Cloudflare Containers (or the Sandbox SDK) from a Cron Trigger | the same script inside a container that a Durable Object starts        | Stays on Cloudflare, but adds a paid, persistent resource, a container image, a new dependency, and Docker for local development and builds (Containers local dev docs). Much more to run.   |
+| C. A Git client inside the Worker                                 | the Worker fetches packs and parses pointers itself                    | Rejected: reimplements Git, which SPEC section 2 lists as a non-goal, or needs a new dependency such as a JavaScript Git client, and pack parsing is CPU heavy against the 30 s CPU default. |
+
+Recommended: A. The Worker side (list, sweep, orphan detection, logging) stays in hoard's
+admin routes, so moving the runner later (to B, or to an operator's machine) changes
+only who calls them. The same script still runs by hand with `--dry-run` from an
+operator's machine.
+
+Credential for the scheduled job (question 5): `ADMIN_TOKEN` can also create and delete
+repos. Storing it in GitHub widens who can do that. A separate `GC_TOKEN` (made with
+`pnpm run secrets gen GC_TOKEN`) accepted only by the list, mint-read-token and sweep
+routes limits the damage of a leak to moving objects into trash, which is recoverable
+for 30 days.
+
+Flagged tradeoff (simplicity versus correctness), after the decisions:
+
+- The full mark and sweep frees G3 to G5 but needs all three race fixes, and still has a
+  window of milliseconds between the HEAD and the copy in race 3 unless R2 supports
+  conditional deletes (question 3). With trash, the worst case is no longer a lost
+  object: an object a push needed sits in `.trash/` for 30 days, where the operator can
+  restore it (or `git lfs push --all origin` from any clone that has it reuploads it).
 - GO condition 3 (hoard holds no data that exists nowhere else) makes the residual risk
-  smaller: every LFS object should also exist in at least one user's clone.
-- An optional safety net: move candidates to a `trash/` prefix (copy, then delete)
-  instead of deleting, with an R2 lifecycle rule that expires `trash/` after 30 days.
-  That makes any mistake recoverable by the operator, for one Class A operation per
-  object. It is a bucket setting, so it needs the maintainer's go.
+  smaller still: every LFS object should also exist in at least one user's clone.
+- Trash costs one Class A operation per moved object and 30 more days of storage for
+  each. Both are small at G1 volumes.
 
 ### Cost and limits
 
 - Artifacts: per repo per run, one `token_create` and one `pull` (the mirror clone),
   plus one `namespace_list`-type call for the repo list (FINDINGS B5 event types). For 20
   repos run weekly: about 170 operations a month, under 2% of the 10,000 included.
-- R2: listing is a Class A operation per 1,000 keys; HEAD is Class B; DELETE is free.
-  For 10,000 objects: 10 list calls, at most 10,000 HEADs (only for candidates), well
-  inside the free tier. Trash copies would add one Class A per candidate.
-- Workers: each admin call stays well under 10,000 subrequests if the delete route takes
-  at most 1,000 oids (HEAD plus DELETE is 2 subrequests each) and the list route returns
-  1,000 keys per call with a cursor. Both are I/O bound, far from 30 s of CPU.
-- Operator machine: the mirror clone holds pointers only, so it stays small (Artifacts
+- R2: listing is a Class A operation per 1,000 keys; HEAD is Class B; each move is one
+  `CopyObject` (Class A) plus a free DELETE; lifecycle expiry deletes are free. For
+  10,000 objects with 1,000 candidates: 10 list calls, 1,000 HEADs and 1,000 copies,
+  well inside the free tier. Trash storage: garbage is kept about 31 extra days.
+- Workers: each admin call stays under 10,000 subrequests if the sweep route takes at
+  most 1,000 oids (HEAD, copy and DELETE are 3 subrequests each) and the list route
+  returns 1,000 keys per call with a cursor. Both are I/O bound, far from 30 s of CPU.
+  Copies of large objects take seconds each (FINDINGS B8: 3.4 s for 100 MiB from local
+  dev), so the script should send smaller batches when objects are large.
+- GitHub Actions: one short job a week; the mirror clones hold pointers only (Artifacts
   repos are capped at 1 GB).
 
 ### How B9 is tested
 
 - Unit tests: oid parsing from `ls-files --json`; candidate selection (referenced, young,
-  old, malformed keys); the batch refresh rule at the boundary ages; dry run deletes
-  nothing; the delete route skips an object that became young; the minimum grace check;
-  the copy route skipping a missing source.
+  old, malformed keys); the batch refresh rule at the boundary ages; dry run moves
+  nothing; the sweep route skips an object that became young, copies before it deletes,
+  and leaves the original when the copy fails; trash keys are always under `.trash/`;
+  the minimum grace check; the copy route skipping a missing source; the `GC_TOKEN`
+  route limits (if chosen).
 - Integration (extend `scripts/b2-integration.sh`, with the grace set to seconds by the
   test flag): in a throwaway `lfsx-test-b2-*` repo, push A on main (kept), push B on a
   branch that is then deleted (candidate), upload C with `git lfs push --object-id`
   and never push a commit (candidate), and keep D on a tag (kept). Then:
-  dry run lists exactly B and C and deletes nothing; `--delete` deletes B and C and logs
-  them; R2 HEAD of B and C is 404, of A and D is 200; a fresh clone with `git lfs pull`
-  passes its checksums. Race 2: push B again on a new branch after its object turned
-  old: the batch must hand out an upload URL, and the next sweep keeps it.
+  dry run lists exactly B and C and moves nothing; `--sweep` moves B and C and logs
+  them; R2 HEAD of B and C under the repo prefix is 404 and under `.trash/` is 200; A
+  and D are untouched; a fresh clone with `git lfs pull` passes its checksums. Restore
+  B from trash and download it again. Race 2: push B again on a new branch after its
+  object turned old: the batch must hand out an upload URL, and the next sweep keeps it.
+  Clean up the test's `.trash/` keys at the end (the lifecycle rule is not tested by
+  waiting 30 days; its configuration is checked with `wrangler r2 bucket lifecycle
+  list`).
 - Orphan prefix: delete a repo, upload into its prefix directly with the R2 key, confirm
-  the sweep reports it and deletes it after the grace.
+  the sweep reports it and moves it to trash after the grace.
+- Scheduled run: run the workflow once by hand (`workflow_dispatch`) in dry-run mode
+  against production before enabling `--sweep`.
+
+### Decisions (maintainer, 2026-12-05)
+
+- Build the full mark and sweep (c), together with the orphan-prefix sweep (b+).
+- Grace period: 14 days by R2 `LastModified` (batch refresh age 13 days).
+- Move candidates to a trash prefix and let an R2 lifecycle rule do the final delete,
+  instead of deleting outright. Spelled `.trash/` (see above).
+- Run it on a schedule. Recommended runner: a weekly GitHub Actions workflow (option A).
 
 ### Open questions for the maintainer
 
-1. Build (c) at all, or stop at (b+) for now (simpler, no risk, storage grows)?
-2. Reference policy: all refs and all reachable history (recommended), or something
-   else?
-3. Grace period: 14 days (recommended), or another value (7 days minimum)?
-4. Accept the batch change (old objects are uploaded again instead of deduped)? It is a
-   change to the hot path and the only part of (c) users can notice.
-5. Delete outright, or move to `trash/` with a lifecycle rule (a bucket configuration
-   change)?
-6. How often should the operator run it, and should it ever run on a schedule (a Cron
-   Trigger cannot run git, so a scheduled sweep would need a machine with git, such as a
-   GitHub Actions job with `ADMIN_TOKEN` as a secret)?
+1. Reference policy: all refs and all their reachable history (recommended), or
+   something else?
+2. Accept the upload batch change (objects older than 13 days are uploaded again instead
+   of deduped)? It is a change to the hot path, the only part users can notice, and the
+   mark and sweep is not safe without it.
+3. Probe in B9 whether R2 honors a conditional `DeleteObject` (`If-Unmodified-Since` or
+   `If-Match`) with a throwaway `lfsx-test-` object. If it does, the sweep uses it to
+   close the HEAD-then-move window; if not, the window stays and trash covers it.
+4. Trash retention: 30 days (proposed)?
+5. Scheduled runner and credential: GitHub Actions weekly (recommended) or Cloudflare
+   Containers; and a separate `GC_TOKEN` limited to the GC routes (recommended) or
+   `ADMIN_TOKEN` as a GitHub secret?
+6. Should repo deletion (`DELETE /admin/repos/...`, B7) also move objects to `.trash/`
+   instead of deleting them? It would make an accidental repo delete recoverable for
+   the LFS side (the Git side is gone either way), for one Class A operation per object.
