@@ -1491,3 +1491,261 @@ probe above), and the failure messages after a partial fork.
   concurrency).
 - Cost: each copy is one R2 Class A operation, and the fork's copies are stored, and
   billed, separately from the parent's.
+
+## R8: garbage collection design
+
+Date: 2026-12-05. Design only: no deletion code, no deploy, and no Cloudflare resources
+created or changed (nothing to add to the resources table). Evidence comes from hoard's
+own code and earlier findings, a local git-lfs experiment (`scripts/r8-lsfiles.sh`, no
+network), the git and git-lfs manuals shipped with git 2.53.0 and git-lfs 3.7.1, and the
+Cloudflare docs. Settles SPEC D5 once the maintainer answers the open questions at the
+end.
+
+### Sources
+
+- git-lfs 3.7.1 `git lfs help ls-files`: `--all` "inspects the full history of the
+  repository ... This will include previous versions of LFS objects that are no longer
+  found in the current tree". `--json` gives "a stable json format for scripts".
+- git-lfs 3.7.1 `git lfs help pre-push`: the hook reads the pushed ref range and pushes
+  the LFS objects of those commits to the LFS API; for a new branch "the list of Git
+  objects will be all of the Git objects in this branch"; deleting a branch uploads
+  nothing. `git lfs help push`: `--object-id` uploads named oids without any Git push.
+- git 2.53.0 `githooks.adoc`, pre-push: "called by git-push and can be used to prevent a
+  push from taking place". So LFS uploads finish before Git sends the pack, and the push
+  can still fail or be refused afterwards.
+- R2 object lifecycles (developers.cloudflare.com/r2/buckets/object-lifecycles/, updated
+  2026-10-26): rules can expire objects by age under a prefix; objects are "typically
+  removed within 24 hours" of expiry; every bucket has a default rule that aborts
+  multipart uploads seven days after they start.
+- R2 bucket locks page: `DeleteObjects` (multi-object delete) is supported, and R2
+  evaluates `If-Match` and `If-None-Match` on writes. No page found that says whether a
+  single `DeleteObject` honors `If-Match` or `If-Unmodified-Since` (searched 2026-12-05).
+  Not relied on below; B9 can probe it.
+- Workers limits page: CPU time 30 s by default on Workers Paid, raisable to 5 minutes;
+  10,000 subrequests per invocation (FINDINGS B7).
+- Artifacts REST API page: `GET /namespaces/:ns/repos` lists repos with `limit` and
+  `cursor`. No REST route or binding method was found for reading Git objects, commits
+  or refs, so references have to be read over Git (searched 2026-12-05).
+- hoard code: the upload batch answers "no actions" when R2 already holds the oid with
+  the same size (`server/services/lfs.ts`, `buildBatchResponse`); uploads are one
+  presigned PUT with a signed SHA-256 checksum (FINDINGS B1); repo deletion lists the
+  prefix and deletes every object (`deleteRepoObjects`); fork copies stop with an error
+  on the first failed `CopyObject` (`copyRepoObjects`).
+
+### Local experiment: what `git lfs ls-files --all` sees on a mirror clone
+
+`scripts/r8-lsfiles.sh` builds a local bare "server" repo, pushes LFS pointers in six
+situations (objects stay local; only pointers move), deletes one branch on the server,
+then runs `git lfs ls-files --all --long` in a fresh `git clone --mirror`:
+
+```
+refs on mirror:
+  refs/heads/main
+  refs/heads/side
+  refs/tags/v-tag
+V1    --all:yes   first version of f.bin, overwritten, only in history
+V2    --all:yes   second version, file later removed, only in history
+SIDE  --all:yes   only on branch "side"
+TAG   --all:yes   only on a tag whose branch was deleted
+GONE  --all:no    only on a branch deleted on the server before the mirror clone
+CUR   --all:yes   in the current tree of main
+```
+
+A follow-up pushed the "gone" commit to `refs/custom/x` and fetched `+refs/*:refs/*`:
+`--all` then reported GONE again, so it scans every ref the mirror holds, not only heads
+and tags. It works in a bare repo and needs only pointer blobs, not LFS content.
+
+What it means: a mirror clone plus `git lfs ls-files --all` gives exactly "every LFS oid
+referenced by any commit reachable from any ref". It cannot see commits that no ref
+reaches (a deleted branch, history replaced by a force push), because Git does not
+send unreachable objects to a clone. Whether Artifacts keeps such commits internally
+does not matter: hoard cannot read them.
+
+### What becomes garbage
+
+| Kind                                                                                   | How it happens                                                                                                                          | Today                                   |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| G1. Objects of a deleted repo                                                          | `DELETE /admin/repos/...` deletes the prefix (B7)                                                                                       | Handled                                 |
+| G2. Late uploads to a deleted repo                                                     | Uploads in the few seconds Artifacts still accepts the old token after the delete (FINDINGS B7), after hoard listed the prefix          | Orphaned; README says repeat the DELETE |
+| G3. Uploads whose commit never arrived                                                 | Pre-push uploads, then the push fails or is refused (non-fast-forward, 64 MiB pack limit, revoked write check); or `git lfs push` alone | Kept forever                            |
+| G4. Objects only reachable from deleted branches or rewritten history                  | Branch deleted, force push, history rewrite (`git lfs migrate`, filter-repo)                                                            | Kept forever                            |
+| G5. Objects a fork copied but never references                                         | `copy-from-parent` copies every parent object, including ones the parent added after the fork point                                     | Kept forever                            |
+| Not garbage sources: partial uploads, corrupt objects, objects shared through a parent | Uploads are single PUTs (no multipart, so nothing half-written), R2 checks the signed SHA-256, and forks never read a parent (D7)       | n/a                                     |
+
+Old versions of a file that are still in reachable history are not garbage under any
+option below; they are what LFS is for.
+
+### Options compared
+
+| Option                                   | Frees                       | Risk of deleting a needed object                  | Cost and effort                                                     |
+| ---------------------------------------- | --------------------------- | ------------------------------------------------- | ------------------------------------------------------------------- |
+| (a) Never delete (v1)                    | nothing                     | none                                              | none; storage grows (R2 $0.015 per GB-month above 10 GB)            |
+| (b) Delete a repo's prefix with the repo | G1 (built in B7)            | none beyond deleting the repo itself              | built                                                               |
+| (b+) (b) plus an orphan-prefix sweep     | G1, G2                      | low: prefixes with no repo, behind a grace period | small: list repos, list top-level prefixes                          |
+| (c) Mark and sweep inside live repos     | G2, G3, G4 (per policy), G5 | real unless the races below are closed            | an operator script, a new admin route, a change to the upload batch |
+
+### The races, and how to close them
+
+Mark and sweep reads the references at time R, lists R2, and deletes at time D. Three
+races matter. Downloads are not one of them: a download only needs objects that are
+referenced, and referenced objects are never candidates. (A user who checks out a commit
+the server no longer reaches, from an old local clone, can get a 404. That is the
+reference policy working as chosen, not a race.)
+
+1. Upload before push (G3 in reverse). git-lfs uploads in pre-push, then Git sends the
+   pack. Between them the object is unreferenced. A grace period on R2 `LastModified`
+   covers this: never delete an object younger than the grace period. It also covers a
+   refused push that the user fixes and retries later, if they retry within the grace.
+2. Dedupe answer for an old unreferenced object (the important one). Example: a file was
+   on a branch that was deleted months ago; the user restores it on a new branch. The
+   batch finds the old object in R2 with the right size and answers "no actions", so
+   git-lfs uploads nothing. If the sweep deletes the object before the push lands, the
+   server ends up with a commit whose LFS object is gone. The grace period does not help,
+   because the object is old. Nobody is told; the user notices only when someone else
+   fails to download it. It can be repaired with `git lfs push --all origin` from a clone
+   that has the file, which reuploads missing objects.
+   Proposed fix, inside hoard's upload batch: answer "exists" only for objects younger
+   than a refresh age (grace minus 1 day). For an older object, answer with an upload
+   action as if it were missing. git-lfs then uploads it again, which resets
+   `LastModified`, so the sweep's age check protects it. Cost: rare reuploads of old
+   objects (git-lfs only sends oids the remote's refs do not already reach), one PUT
+   each. No new storage, no new state.
+   Why it is safe: if the batch at time T saw the object younger than grace minus 1 day,
+   it is still younger than the grace at any delete before T plus 1 day. So every push
+   that lands within a day of its batch is safe, and pushes land seconds after their
+   batch.
+3. Upload during the sweep. The sweep's R2 listing at time L says an object is old. A
+   user then reuploads it (race 2's fix, or a plain upload after an earlier sweep) and
+   pushes. The sweep deletes the fresh copy using its stale listing. Close it by
+   checking the age again with HEAD immediately before each DELETE, and by stopping
+   deletions if a run lasts longer than one hour (so the "1 day" margin above holds).
+   A HEAD followed by a DELETE still leaves a window of milliseconds. Closing it fully
+   needs a conditional delete (`If-Unmodified-Since`), which R2's docs do not mention
+   for DeleteObject; B9 can probe it with a throwaway object. Flagged below.
+
+Fork copies: a sweep of a parent can delete an unreferenced object while a fork copy of
+the same parent is running; `copyRepoObjects` then stops with a 502 on the 404. The
+object was unreferenced in the parent, so the fork does not need it, but the operator
+has to rerun `copy-from-parent`. B9 should make the copy skip a source that is gone
+(`NoSuchKey`) and count it, rather than fail. Copies refresh `LastModified` on the
+destination (FINDINGS B8), so a fresh fork is fully protected by the grace period.
+
+### Grace period
+
+Proposed: 14 days by R2 `LastModified`, with the batch refresh age at 13 days.
+
+- The grace only has to cover the gap between an upload and its commit landing: seconds
+  normally; hours to days when a push is refused (non-fast-forward, 64 MiB pack limit)
+  and the user returns to it after a weekend or a holiday; `git lfs push` used to seed
+  objects ahead of a commit.
+- Keeping garbage longer is cheap: 14 days of 100 GB of garbage is about $0.70 at R2
+  Standard prices. Deleting too early can lose the only server copy.
+- The roadmap's example of 7 days is the floor. 14 days covers a two-week absence
+  between a refused push and its retry. Longer only delays reclaiming space.
+- Because R2 cannot backdate `LastModified`, tests need the grace as a parameter. The
+  code should refuse a grace below 1 day unless a test flag is set.
+
+### What counts as a reference
+
+Two policies are possible through Git:
+
+- All refs and all reachable history (recommended): every oid that `git lfs ls-files
+  --all` reports on a mirror clone. Old versions stay while any ref reaches them.
+  Deleting a branch or force-pushing frees that branch's unique objects after the grace
+  period.
+- Only the tips of refs (the current tree of each branch and tag): frees old versions as
+  well. Rejected: `git checkout <old commit>` and `git lfs fetch --all` would 404, which
+  breaks LFS's normal promise that history is complete.
+
+"Keep everything that was ever referenced, even after a force push" is not available
+without hoard recording references itself at push time (a hook on receive-pack, which
+hoard does not have and would need new state). An operator who wants old history kept
+can tag it before rewriting.
+
+### Recommended approach
+
+(b+) now, and (c) with the three race fixes, run by the operator, dry run by default:
+
+1. Upload batch change (in hoard): answer "exists" only for objects younger than the
+   refresh age; otherwise hand out an upload URL. Small, unit-testable, ships before
+   any sweep runs. Without it, (c) is not safe.
+2. `scripts/gc.ts` (operator, on their machine, like the existing probes). For each repo
+   (from `GET /namespaces/:ns/repos`, or one named repo):
+   - mint a 10 minute read token through `POST /admin/repos/:ns/:name/tokens`;
+   - `git clone --mirror` through hoard into a temporary directory, then
+     `git lfs ls-files --all --json` for the referenced oids;
+   - list the repo's objects through a new admin route (key, size, `LastModified`), and
+     compute candidates: unreferenced and older than the grace;
+   - print the candidates (dry run, the default). With `--delete`, send them in batches
+     to a new admin route that, per oid, HEADs the object, skips it if it is now younger
+     than the grace, deletes it otherwise, and logs each deletion (oid, size,
+     `LastModified`, never a token).
+   - Also report orphan prefixes (G2): R2 prefixes under a namespace with no repo of that
+     name. Delete them under the same grace rule, through the existing delete logic.
+3. A run aborts deletions after one hour and refuses to touch a repo whose mirror clone
+   or `ls-files` failed (fail closed: no reference list means no deletions).
+
+Why run it from the operator's machine: the Worker cannot run git, and Artifacts offers
+no API to read commits (sources above). The script needs only git, git-lfs and
+`ADMIN_TOKEN`, all of which an operator already has; R2 keys stay inside the Worker.
+
+Flagged tradeoff (simplicity versus correctness):
+
+- Simpler: stop at (b+). No change to the upload path and no reference scanning, and no
+  way to delete a needed object. Storage of G3, G4 and G5 grows forever, which at G1
+  volumes is cents to a few dollars a month.
+- More correct: (c) frees G3 to G5 but needs all three fixes, and still has a window of
+  milliseconds between the HEAD and the DELETE in race 3 unless R2 supports conditional
+  deletes. The worst case is one object missing for one commit, repairable with
+  `git lfs push --all origin` from any clone that has it.
+- GO condition 3 (hoard holds no data that exists nowhere else) makes the residual risk
+  smaller: every LFS object should also exist in at least one user's clone.
+- An optional safety net: move candidates to a `trash/` prefix (copy, then delete)
+  instead of deleting, with an R2 lifecycle rule that expires `trash/` after 30 days.
+  That makes any mistake recoverable by the operator, for one Class A operation per
+  object. It is a bucket setting, so it needs the maintainer's go.
+
+### Cost and limits
+
+- Artifacts: per repo per run, one `token_create` and one `pull` (the mirror clone),
+  plus one `namespace_list`-type call for the repo list (FINDINGS B5 event types). For 20
+  repos run weekly: about 170 operations a month, under 2% of the 10,000 included.
+- R2: listing is a Class A operation per 1,000 keys; HEAD is Class B; DELETE is free.
+  For 10,000 objects: 10 list calls, at most 10,000 HEADs (only for candidates), well
+  inside the free tier. Trash copies would add one Class A per candidate.
+- Workers: each admin call stays well under 10,000 subrequests if the delete route takes
+  at most 1,000 oids (HEAD plus DELETE is 2 subrequests each) and the list route returns
+  1,000 keys per call with a cursor. Both are I/O bound, far from 30 s of CPU.
+- Operator machine: the mirror clone holds pointers only, so it stays small (Artifacts
+  repos are capped at 1 GB).
+
+### How B9 is tested
+
+- Unit tests: oid parsing from `ls-files --json`; candidate selection (referenced, young,
+  old, malformed keys); the batch refresh rule at the boundary ages; dry run deletes
+  nothing; the delete route skips an object that became young; the minimum grace check;
+  the copy route skipping a missing source.
+- Integration (extend `scripts/b2-integration.sh`, with the grace set to seconds by the
+  test flag): in a throwaway `lfsx-test-b2-*` repo, push A on main (kept), push B on a
+  branch that is then deleted (candidate), upload C with `git lfs push --object-id`
+  and never push a commit (candidate), and keep D on a tag (kept). Then:
+  dry run lists exactly B and C and deletes nothing; `--delete` deletes B and C and logs
+  them; R2 HEAD of B and C is 404, of A and D is 200; a fresh clone with `git lfs pull`
+  passes its checksums. Race 2: push B again on a new branch after its object turned
+  old: the batch must hand out an upload URL, and the next sweep keeps it.
+- Orphan prefix: delete a repo, upload into its prefix directly with the R2 key, confirm
+  the sweep reports it and deletes it after the grace.
+
+### Open questions for the maintainer
+
+1. Build (c) at all, or stop at (b+) for now (simpler, no risk, storage grows)?
+2. Reference policy: all refs and all reachable history (recommended), or something
+   else?
+3. Grace period: 14 days (recommended), or another value (7 days minimum)?
+4. Accept the batch change (old objects are uploaded again instead of deduped)? It is a
+   change to the hot path and the only part of (c) users can notice.
+5. Delete outright, or move to `trash/` with a lifecycle rule (a bucket configuration
+   change)?
+6. How often should the operator run it, and should it ever run on a schedule (a Cron
+   Trigger cannot run git, so a scheduled sweep would need a machine with git, such as a
+   GitHub Actions job with `ADMIN_TOKEN` as a secret)?

@@ -8,7 +8,8 @@ Status: v1 released as `v0.1.0` (2026-11-07). Phase 1 research passed the go/no-
 G1 (`docs/FINDINGS.md`, G1), scoped to small teams with operator-managed repos and the
 conditions listed there. v2 is under way in `docs/roadmap/v2.md`: CI and the cost check
 (B5), expired-token handling (B6), the Artifacts binding spike (R7), admin routes for
-repo management (B7) and fork support (B8) are done; next is garbage collection.
+repo management (B7) and fork support (B8) are done; the garbage collection design (R8)
+is written and waits for the maintainer's decisions before B9.
 
 ## 1. Goal
 
@@ -249,17 +250,17 @@ These add to `AGENTS.md` and TECH_STACK section 2.
 
 ## 8. Open decisions
 
-| #   | Decision                                                                                                                                | Settled by |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| D1  | Can a Void route stream Artifacts Git smart HTTP without breaking Git? Yes (R3).                                                        | R3         |
-| D2  | LFS auth: forward and validate the Artifacts token, or mint tokens in the Worker. Decided: forward and validate (option A), 2026-11-07. | R5         |
-| D3  | How a user gets one long-lived credential. R5: tokens can live up to a year, minted by the operator.                                    | R5         |
-| D4  | How new repos get the seeded `.gitattributes`. Decided: operator script `scripts/create-repo.sh` (R6).                                  | R6         |
-| D5  | Garbage collection of unreferenced LFS objects: never delete, delete with the repo, or mark and sweep with a grace period               | R8 (v2)    |
-| D6  | Admin authentication for `/admin/` routes. Decided: one `ADMIN_TOKEN` secret (32+ characters), Bearer, constant-time compare (B7)       | B7 (v2)    |
-| D7  | Fork support. Decided: copy objects to the fork (fork route, and copy-from-parent for forks made elsewhere); no parent lookup (B8)      | R7, B8     |
-| D8  | Cache successful access checks briefly? Decided: no, `info/refs` checks produce no Artifacts events (FINDINGS B5)                       | B5 (v2)    |
-| D9  | Repo management through the REST API with a Cloudflare API token. Void 1.6.2 to 1.13.0 cannot deploy the binding (FINDINGS R7)          | R7 (v2)    |
+| #   | Decision                                                                                                                                                 | Settled by |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| D1  | Can a Void route stream Artifacts Git smart HTTP without breaking Git? Yes (R3).                                                                         | R3         |
+| D2  | LFS auth: forward and validate the Artifacts token, or mint tokens in the Worker. Decided: forward and validate (option A), 2026-11-07.                  | R5         |
+| D3  | How a user gets one long-lived credential. R5: tokens can live up to a year, minted by the operator.                                                     | R5         |
+| D4  | How new repos get the seeded `.gitattributes`. Decided: operator script `scripts/create-repo.sh` (R6).                                                   | R6         |
+| D5  | Garbage collection of unreferenced LFS objects. Recommended (FINDINGS R8): orphan sweep plus operator mark and sweep, 14 day grace; maintainer to decide | R8 (v2)    |
+| D6  | Admin authentication for `/admin/` routes. Decided: one `ADMIN_TOKEN` secret (32+ characters), Bearer, constant-time compare (B7)                        | B7 (v2)    |
+| D7  | Fork support. Decided: copy objects to the fork (fork route, and copy-from-parent for forks made elsewhere); no parent lookup (B8)                       | R7, B8     |
+| D8  | Cache successful access checks briefly? Decided: no, `info/refs` checks produce no Artifacts events (FINDINGS B5)                                        | B5 (v2)    |
+| D9  | Repo management through the REST API with a Cloudflare API token. Void 1.6.2 to 1.13.0 cannot deploy the binding (FINDINGS R7)                           | R7 (v2)    |
 
 ## 9. Acceptance criteria for the experiment
 

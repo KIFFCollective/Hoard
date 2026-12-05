@@ -7,9 +7,17 @@ person (accounts, money, decisions).
 
 B5, B6, R7, B7 (admin routes, deployed 2026-11-08) and B8 (fork support) are done and
 deployed. On 2026-12-03 the pnpm and Void 1.12.2 changes were deployed and the
-integration test passed 58 of 58 locally and against production (FINDINGS B8). Next in
-`docs/roadmap/v2.md` is R8 (garbage collection design). Ask before deploys and new
-resources.
+integration test passed 58 of 58 locally and against production (FINDINGS B8). R8
+(garbage collection design) is written (FINDINGS R8). Next in `docs/roadmap/v2.md` is
+B9, which waits for the decision below. Ask before deploys and new resources.
+
+- **\[Operator\] Answer the R8 open questions** (FINDINGS R8, end): build mark and sweep
+  or stop at the orphan-prefix sweep, the reference policy, the grace period (14 days
+  proposed), the upload batch change, delete or `trash/` with a lifecycle rule, and how
+  often to run it. Then settle SPEC D5 and start B9.
+- **[Agent] In B9, probe whether R2 honors a conditional `DeleteObject`**
+  (`If-Unmodified-Since` or `If-Match`) with a throwaway `lfsx-test-` object. If it does,
+  use it to close the HEAD-then-DELETE window (FINDINGS R8, race 3).
 
 - Note: `scripts/b2-integration.sh` loads `ADMIN_TOKEN` from `.env`, so `.env` must
   hold the same value as the hoard under test (local and production now match).
