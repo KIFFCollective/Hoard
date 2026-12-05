@@ -12,6 +12,5 @@ export default defineConfig({
     workers_dev: true,
     preview_urls: false,
     routes: [],
-    // An R2 binding for a throwaway `lfsx-test-` bucket is added in R4.
   },
 });

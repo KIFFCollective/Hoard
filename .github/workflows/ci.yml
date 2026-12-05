@@ -1,4 +1,4 @@
-# Format, lint, typecheck and unit tests on every pull request and push to main.
+# Format, lint, typecheck, unit tests and the build on every pull request and push to main.
 #
 # No secrets are needed: the unit tests mock `fetch`, so nothing reaches Cloudflare.
 # The live integration test (scripts/b2-integration.sh) stays a manual step, because it
@@ -29,17 +29,26 @@ jobs:
           # Nothing later in the job pushes, so do not leave the token in .git/config.
           persist-credentials: false
 
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          # Void 1.6.2 supports Node ^24.22.0 or >=26.12.0 (its `engines` field).
-          node-version: "24.22"
-          cache: npm
+      # Installs the pnpm version named in package.json "packageManager".
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      # `npm ci` also runs the `postinstall` script (`void prepare`), which generates
-      # the `.void/` types that the typecheck in `npm run check` needs.
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # Void supports Node ^24.22.0 or >=26.12.0 (its `engines` field). Take the
+          # latest 26 LTS release.
+          node-version: 26
+          check-latest: true
+          cache: pnpm
+
+      # `pnpm install` also runs the `postinstall` script (`void prepare`), which
+      # generates the `.void/` types that the typecheck in `pnpm run check` needs.
       - name: Install dependencies
-        run: npm ci
+        run: pnpm install --frozen-lockfile
 
       - name: Format, lint, typecheck and unit tests
-        run: npm run check
+        run: pnpm run check
+
+      - name: Build
+        run: pnpm run build

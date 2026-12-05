@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # R3 smoke test: drives real git and git-lfs through the hoard passthrough.
-# Manual only, never run in CI. Needs the dev server running (npm run dev) or a
+# Manual only, never run in CI. Needs the dev server running (pnpm run dev) or a
 # deployed Worker, and a valid Artifacts write token in .env. Pushes small commits
 # to the repo in .env.
 #

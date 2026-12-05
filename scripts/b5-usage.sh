@@ -23,7 +23,7 @@ ACCOUNT_ID="$(grep -E '^ACCOUNT_ID=' .env | cut -d= -f2-)"
 # Run wrangler from an empty folder, so it does not load the project .env.
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-API_TOKEN="$(cd "$WORK" && CLOUDFLARE_ACCOUNT_ID="$ACCOUNT_ID" npx --yes wrangler@4.158.0 auth token 2>/dev/null | tail -n 1)"
+API_TOKEN="$(cd "$WORK" && CLOUDFLARE_ACCOUNT_ID="$ACCOUNT_ID" pnpm dlx wrangler@4.158.0 auth token 2>/dev/null | tail -n 1)"
 
 QUERY='query ($account: String!, $start: Time!, $end: Time!) {
   viewer {

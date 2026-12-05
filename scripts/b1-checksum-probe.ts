@@ -2,7 +2,7 @@
 // presigned PUT? Manual only, never run in CI. Writes and deletes one tiny object under
 // `probe/` in the R2 bucket from the environment.
 //
-//   bash -c 'set -a; . ./.env; set +a; npx tsx scripts/b1-checksum-probe.ts'
+//   bash -c 'set -a; . ./.env; set +a; pnpm dlx tsx scripts/b1-checksum-probe.ts'
 
 import { AwsClient } from "aws4fetch";
 

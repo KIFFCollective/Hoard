@@ -113,11 +113,15 @@ Core stack is KIFF Full Stack Cloudflare (`docs/TECH_STACK.md`). Project choices
 - No D1 unless the R5 auth decision needs it.
 - R2 for LFS objects. Presigned URLs are signed with `aws4fetch` against the S3 API
   domain, because R2 presigned URLs do not work on custom domains and Void's storage
-  guide does not offer presigning (checked in R4). aws4fetch is pinned at 1.0.20.
+  guide does not offer presigning (checked in R4). aws4fetch `^1.0.20`.
 - Artifacts reached over HTTPS for the passthrough, and through its Workers binding if
   R5 needs token minting or validation.
 - Workers Paid plan, because Artifacts requires it. This breaks TECH_STACK principle 8
   (free tier); recorded in `docs/DECISIONS.md`.
+- Not taken from the stack template: Svelte pages and `@void/svelte`, `zod`, D1, and
+  varlock for local values. Local development reads a plain root `.env` that holds real
+  R2 and Artifacts credentials (README); production values come from Infisical
+  (TECH_STACK module 8.8, DECISIONS 2026-12-03).
 
 Checked in R3: a Void catch-all route passes Git smart HTTP through without changing
 headers or bodies, locally and deployed. The first deploy needs
@@ -255,7 +259,7 @@ These add to `AGENTS.md` and TECH_STACK section 2.
 | D6  | Admin authentication for `/admin/` routes. Decided: one `ADMIN_TOKEN` secret (32+ characters), Bearer, constant-time compare (B7)       | B7 (v2)    |
 | D7  | Fork support. Decided: copy objects to the fork (fork route, and copy-from-parent for forks made elsewhere); no parent lookup (B8)      | R7, B8     |
 | D8  | Cache successful access checks briefly? Decided: no, `info/refs` checks produce no Artifacts events (FINDINGS B5)                       | B5 (v2)    |
-| D9  | Repo management through the REST API with a Cloudflare API token. Void 1.6.2 cannot deploy the binding (FINDINGS R7)                    | R7 (v2)    |
+| D9  | Repo management through the REST API with a Cloudflare API token. Void 1.6.2 to 1.13.0 cannot deploy the binding (FINDINGS R7)          | R7 (v2)    |
 
 ## 9. Acceptance criteria for the experiment
 

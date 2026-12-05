@@ -5,23 +5,26 @@ person (accounts, money, decisions).
 
 ## Open now
 
-B5, B6, R7 and B7 (admin routes, deployed 2026-11-08) are done. B8 (fork support) is
-built and passes 58 of 58 integration checks locally (2026-11-21), but is not deployed.
-Next in `docs/roadmap/v2.md` is R8 (garbage collection design). Ask before deploys and
-new resources.
+B5, B6, R7, B7 (admin routes, deployed 2026-11-08) and B8 (fork support) are done and
+deployed. On 2026-12-03 the pnpm and Void 1.12.2 changes were deployed and the
+integration test passed 58 of 58 locally and against production (FINDINGS B8). Next in
+`docs/roadmap/v2.md` is R8 (garbage collection design). Ask before deploys and new
+resources.
 
-- **[Operator] Decide whether to deploy B8.** Deploy with `npm run deploy`, which first
-  pushes the six secrets from Infisical (same values, DECISIONS 2026-12-03). After a
-  deploy, an agent reruns `PROXY=<production URL> bash scripts/b2-integration.sh` (58
-  checks) and records the deployed copy timings in FINDINGS B8.
 - Note: `scripts/b2-integration.sh` loads `ADMIN_TOKEN` from `.env`, so `.env` must
   hold the same value as the hoard under test (local and production now match).
-- **[Operator] Create the `template` repo in each namespace you use** with
+- **\[Operator\] Create the `template` repo in each namespace you use** with
   `TOKEN_FILE=... NAMESPACE=<ns> bash scripts/create-repo.sh template` (README, "Admin
   routes"). `test/template` already exists.
 
 ## Maintenance
 
+- **[Agent] Upgrade to Void 1.13.0 and Vite+ 1.9.0** once `pnpm update --latest` offers
+  them (held by pnpm's minimum release age on 2026-12-03, DECISIONS). Raise the `vite`
+  override in `pnpm-workspace.yaml` to `^8.4.0` at the same time, and check that hono
+  moves to 4.13.23 (docs/STACK_NOTES.md). Do not use `pnpm add pkg@version` to get
+  there early: it writes `minimumReleaseAgeExclude` entries.
+- **[Agent] Merge template changes** with `pnpm dlx github:KIFFCollective/Pancakes update` (pancakes-update skill) when the stack template moves on.
 - **[Agent] Recheck Artifacts operations against the first invoice** (after the first
   billed month, which starts 2026-11-12). Compare the billed operation count with
   `bash scripts/b5-usage.sh <month start>`. If they differ, revisit SPEC D8 (FINDINGS
@@ -36,9 +39,9 @@ new resources.
   their tag comments when new releases come out (`git ls-remote --tags`).
 - **[Agent] Drop the `@esbuild-kit/core-utils` esbuild override** once drizzle-kit
   stops depending on `@esbuild-kit/esm-loader`. Check at each Void upgrade with
-  `npm ls esbuild`.
-- **[Agent] Rerun `scripts/b2-integration.sh`** after deploys that touch the LFS or
-  passthrough code, and after Artifacts announces changes (it includes the token
+  `pnpm why esbuild`.
+- **[Agent] Rerun `scripts/b2-integration.sh`** after deploys that touch the LFS or  
+  passthrough code, and after Artifacts announces changes (it includes the token  
   contract check from FINDINGS R5).
 
 ## Potential cleanup
@@ -53,7 +56,3 @@ should keep this list accurate but not raise these items in summaries or ask abo
 - **[Operator] Draft and file the Artifacts issues** in `docs/ISSUES.md` (token status
   codes or a token check; the vague zlib error near 32 MiB). Add the links there and in
   `docs/REFERENCES.md` once filed.
-- **[Operator] Update the master TECH_STACK.md** with the new pins (Void 1.6.2, Vite+
-  1.5.0, hono 4.13.17), the `.cloudflare/` build output, the esbuild override, and the
-  need for `cloudflare.workers_dev: true` on a first deploy (see DECISIONS 2026-11-06),
-  then pull it into this project. The local copy still says Void 1.4.0.

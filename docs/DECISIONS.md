@@ -264,3 +264,78 @@ One short entry per non-obvious choice. Newest at the bottom.
     is proven identical to the Worker's value; the other three match what TODO and
     FINDINGS recorded. Nothing was pushed: the next `npm run deploy` sets the same
     values again (six new Worker versions) before `void deploy`.
+- 2026-12-03: hoard moves from npm to pnpm, like every project on the KIFF stack
+  (TECH_STACK section 5). `package-lock.json` and `.npmrc` (`save-exact=true`) are gone;
+  `pnpm-lock.yaml` is committed and `package.json` names `pnpm@12.26.0`. The npm
+  `overrides` moved to `pnpm-workspace.yaml` (`vite` to the vite-plus-core alias, and
+  `@esbuild-kit/core-utils>esbuild`), which also lists `allowBuilds` (esbuild, sharp and
+  workerd allowed, better-sqlite3 refused; trap 9.15). Dependencies use caret ranges;
+  the versions are last-verified floors. The lockfile was made with `pnpm import` from
+  the old `package-lock.json`, so this step installs the same versions as npm did (Void
+  1.6.2, Vite+ 1.5.0); the upgrade is a separate step. `pnpm peers check` reports
+  `vite` as unmet (vite-plus-core 1.5.0 is not `^8`), which npm's override hid; Void
+  1.12's 8.3.x core clears it. CI uses `pnpm/action-setup`, Node 26 and
+  `pnpm install --frozen-lockfile`, and now also runs `pnpm run build`. README,
+  AGENTS.md, env.ts, TODO, the v2 roadmap and the scripts say pnpm; FINDINGS and older
+  DECISIONS entries keep the npm commands they ran. Scripts that ran
+  `npx --yes wrangler@4.158.0` now run `pnpm dlx wrangler@4.158.0` (not rerun).
+- 2026-12-03: Upgrade to Void 1.12.2 (from 1.6.2), Vite+ 1.8.0 (from 1.5.0) and
+  vite-plus-core 8.3.8001, the newest releases pnpm's default minimum release age
+  allows; TypeScript 7.0.2 and aws4fetch 1.0.20 were already latest. The lockfile was
+  regenerated from scratch (trap 9.27).
+  - Void 1.13.0 and Vite+ 1.9.0 (core 8.4.0) came out the same day. A first pass took
+    them with `pnpm add -D void@^1.13.0 vite-plus@^1.9.0`, which passed every check
+    below, but pnpm 12.26.0 then silently wrote a `minimumReleaseAgeExclude` list for
+    16 packages into `pnpm-workspace.yaml`. That sidesteps a supply-chain guard nobody
+    chose to sidestep, so it was undone in a follow-up commit and the upgrade waits
+    until pnpm offers them on its own (TODO). Notes for that upgrade: Void 1.13.0
+    widens its hono range to `^4.13.19` (4.13.23 installs), and the `vite` override
+    floor must rise to `^8.4.0` (docs/STACK_NOTES.md).
+  - hono is no longer a direct dependency: no code imports it, and a listed caret range
+    can install a second copy beside Void's (trap 9.33). Void 1.12.2 holds it at
+    4.13.19 (`>=4.13.19 <4.13.20`).
+  - The direct `vite` devDependency (the vite-plus-core alias) is gone; the
+    `pnpm-workspace.yaml` override provides it, as in the template.
+  - `vite.config.ts` loads the Void plugin under Vitest too. The `VITEST` switch was
+    needed before Void 1.8.0 (void#762) and is not any more.
+  - Kept: `workers_dev: true`, `preview_urls: false` and `routes: []` (trap 9.22), the
+    esbuild override (drizzle-kit still brings `@esbuild-kit`, trap 9.28), and the REST
+    API for repo management (Void 1.12.2 and 1.13.0 still cannot deploy the Artifacts
+    binding, trap 9.31; SPEC D9).
+  - Checked on 1.12.2: `void prepare` (postinstall), `pnpm run check`, `pnpm test` (81
+    of 81), `pnpm run build`, `pnpm peers check` (no issues), `pnpm run secrets status`
+    (all six "refreshes it"), and `pnpm run dev`: `/api/health` 200, Git `info/refs`
+    and the LFS batch without credentials 401, an admin call with a wrong token 401,
+    and `info/refs` with the expired `.env` token 401 "Token expired" from the real
+    Artifacts answer (B6). Not run: `scripts/b2-integration.sh`, because it creates and
+    deletes a real Artifacts repo and R2 objects, which needs the maintainer's go.
+- 2026-12-03: hoard is connected to the KIFF stack template with
+  `pnpm dlx github:KIFFCollective/Pancakes adopt fullstack-cloudflare` (template commit
+  `95e971f`, recorded in `.pancakes.json`). `docs/TECH_STACK.md` is now the managed copy
+  (Void 1.12.2 era) instead of the hand copy from 2026-11-05; that copy held only
+  generic stack text, so nothing moved out of it, but SPEC section 4 now lists what
+  hoard does not take from the template (Svelte, zod, D1, varlock). The skills
+  (newsecret, upgrade-deps, stack-note, pancakes-update) are in `.agents/skills/` and
+  `.claude/skills/`; `scripts/secrets.mjs` already matched the template.
+  - Taken from the template: the fmt ignores for `docs/TECH_STACK.md`, `.agents/**` and
+    `.claude/**` (so `pnpm run fix` never edits template-owned files), `*.ts` in the
+    tsconfig `include`, `pnpm-lock.yaml` in `.gitattributes`, and the `docs/STACK_NOTES.md`
+    header and entry format.
+  - Kept as hoard's own: AGENTS.md (now pointing at the managed files and the skills,
+    with the version policy, and with secrets rules that follow newsecret except that
+    deploys still need the maintainer's go-ahead and development values stay in a
+    plain `.env`), the SHA-pinned CI workflow (a superset of the template's), the
+    `void.config.ts` without `cloudflare.name` (the Worker name already resolves to
+    `hoard`; adding it is a deploy-facing change for no gain), `esModuleInterop`, and
+    `SCRATCH.md` in `.gitignore`.
+  - Not taken: the varlock `dev` and `env` scripts and `"varlock"` block (pending the
+    maintainer's decision on local values), `db:generate` and the Drizzle lines in
+    `.editorconfig` and `.gitattributes` (no D1), and the starter files and Svelte and
+    zod dependencies (hoard has no UI).
+  - Removed a stale comment in `void.config.ts` about an R2 binding planned in R4; hoard
+    reaches R2 through the S3 API (SPEC section 4).
+- 2026-12-03: Deployed with `pnpm run deploy` on the maintainer's go-ahead. `secrets
+  push` set the six secrets again (same values, six new Worker versions), then
+  `void deploy` uploaded the Void 1.12.2 build. `scripts/b2-integration.sh` passed 58 of
+  58 locally and then against production (FINDINGS B8). Moving local development values
+  to varlock and Infisical (module 8.8) is filed for later (TODO, "Later").

@@ -1,0 +1,15 @@
+# pnpm settings for hoard (KIFF TECH_STACK.md section 5). A single app, so no
+# `packages` list.
+
+overrides:
+  # Vite+ replaces Vite with its own core build. Ranges, not pins (TECH_STACK.md section 3).
+  vite: npm:@voidzero-dev/vite-plus-core@^8.3.8001
+  # drizzle-kit (through Void) pulls an old esbuild via @esbuild-kit (TECH_STACK.md trap 9.28).
+  "@esbuild-kit/core-utils>esbuild": ^0.28.2
+
+# pnpm 12 runs dependency install scripts only when listed here (TECH_STACK.md trap 9.15).
+allowBuilds:
+  esbuild: true
+  sharp: true
+  workerd: true
+  better-sqlite3: false

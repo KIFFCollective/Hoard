@@ -90,7 +90,9 @@ File contents never pass through the Worker.
   which Artifacts requires.
 - An R2 bucket for LFS files, and an R2 API token (S3 access key ID and secret) with
   Object Read and Write on that bucket only.
-- Node.js and npm (tested with Node 25.9.0) to build and deploy.
+- Node.js 24.22 or later 24.x, or 26.12 or later (tested with Node 26.14.0), and
+  [pnpm](https://pnpm.io/installation) to build and deploy. Install pnpm with
+  `npm install -g pnpm@latest`; Node 25 and later have no Corepack.
 - For users: `git` and `git-lfs` (tested with git 2.53.0 and git-lfs 3.7.1), with
   `git lfs install` run once per machine.
 - For operators: a Cloudflare API token with **Artifacts Edit** on this account only
@@ -101,25 +103,25 @@ File contents never pass through the Worker.
 1. Install dependencies.
 
    ```
-   npm install
+   pnpm install
    ```
 
 2. Connect the project to your Cloudflare account. This signs you in through the
    browser and saves the account in `void.config.ts`.
 
    ```
-   npx void connect --platform cloudflare
+   pnpm exec void connect --platform cloudflare
    ```
 
 3. Set the six Worker secrets. Each command asks for the value with hidden input.
 
    ```
-   npx void secret put ACCOUNT_ID            # your Cloudflare account ID
-   npx void secret put R2_LFS_BUCKET         # the R2 bucket name
-   npx void secret put R2_ACCESS_KEY         # R2 API token: access key ID
-   npx void secret put R2_SECRET_ACCESS_KEY  # R2 API token: secret access key
-   npx void secret put ARTIFACTS_API_TOKEN   # Cloudflare API token, Artifacts Edit only
-   npx void secret put ADMIN_TOKEN           # admin route secret, at least 32 characters
+   pnpm exec void secret put ACCOUNT_ID            # your Cloudflare account ID
+   pnpm exec void secret put R2_LFS_BUCKET         # the R2 bucket name
+   pnpm exec void secret put R2_ACCESS_KEY         # R2 API token: access key ID
+   pnpm exec void secret put R2_SECRET_ACCESS_KEY  # R2 API token: secret access key
+   pnpm exec void secret put ARTIFACTS_API_TOKEN   # Cloudflare API token, Artifacts Edit only
+   pnpm exec void secret put ADMIN_TOKEN           # admin route secret, at least 32 characters
    ```
 
    Generate `ADMIN_TOKEN` with `openssl rand -hex 32` and keep it somewhere private.
@@ -129,19 +131,19 @@ File contents never pass through the Worker.
 4. Deploy.
 
    ```
-   npm run deploy
+   pnpm run deploy
    ```
 
    This runs `scripts/secrets.mjs push` and then `void deploy`. The push step copies the
    maintainer's values from Infisical. Without Infisical credentials it prints a warning
-   and does nothing, so for your own copy it is the same as `npx void deploy`.
+   and does nothing, so for your own copy it is the same as `pnpm exec void deploy`.
 
    hoard is then served at `https://hoard.<your-subdomain>.workers.dev`.
    `void.config.ts` sets `cloudflare.workers_dev: true`. Without it the workers.dev URL
    stays off and every request gets Cloudflare error 1042.
 
 For local development, put the same six values in a `.env` file at the project root
-(it is gitignored) and run `npm run dev`.
+(it is gitignored) and run `pnpm run dev`.
 
 ## Admin routes (operators)
 
@@ -401,7 +403,7 @@ LFS and a standalone LFS server is in `docs/FINDINGS.md`, section G1.
 
 - `ADMIN_TOKEN` is one shared secret for all admin routes. It is compared in constant
   time, but anyone who holds it can manage every repo, and calls are not tied to a
-  person. To rotate it, run `npx void secret put ADMIN_TOKEN` and deploy.
+  person. To rotate it, run `pnpm exec void secret put ADMIN_TOKEN` and deploy.
 - `ARTIFACTS_API_TOKEN` can manage every Artifacts namespace in the account. Give it
   Artifacts Edit on this account only, and nothing else.
 
@@ -416,13 +418,14 @@ LFS and a standalone LFS server is in `docs/FINDINGS.md`, section G1.
 ## Development
 
 ```
-npm run check   # format, lint, type check and unit tests
-npm test        # unit tests (no network)
-npm run dev     # local Worker on vp dev
+pnpm run check  # format, lint, type check and unit tests
+pnpm test       # unit tests (no network)
+pnpm run dev    # local Worker on vp dev
 ```
 
-GitHub Actions runs `npm ci` and `npm run check` on every pull request and push to
-`main` (`.github/workflows/ci.yml`, Node 24, no secrets).
+GitHub Actions runs `pnpm install --frozen-lockfile`, `pnpm run check` and
+`pnpm run build` on every pull request and push to `main`
+(`.github/workflows/ci.yml`, Node 26, no secrets).
 
 Manual end-to-end scripts in `scripts/` use real `git` and `git-lfs` and are never run
 in CI. The main one is the integration test, which creates and deletes its own repo:
