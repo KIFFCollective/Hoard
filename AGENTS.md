@@ -5,7 +5,7 @@ sends Git traffic to Artifacts and LFS traffic to R2. Read `docs/SPEC.md` first,
 the roadmap milestone the maintainer names. Check `docs/TODO.md` for open items flagged
 **[Agent]** or **[Operator]**.
 
-Run `pnpm check` to type-check, lint and test in one command, instead of running each tool separately.
+Run `npm run check` to type-check, lint and test in one command, instead of running each tool separately.
 
 v1 is done and released as `v0.1.0`. Current work is `docs/roadmap/v2.md`: take the
 first milestone in its order table that is not ticked, one milestone per session. Keep
