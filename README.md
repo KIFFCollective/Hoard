@@ -416,12 +416,12 @@ LFS and a standalone LFS server is in `docs/FINDINGS.md`, section G1.
 ## Development
 
 ```
-npm run check   # format, lint and type check (vp check)
+npm run check   # format, lint, type check and unit tests
 npm test        # unit tests (no network)
 npm run dev     # local Worker on vp dev
 ```
 
-GitHub Actions runs `npm ci`, `npm run check` and `npm test` on every push and pull
+GitHub Actions runs `npm ci` and `npm run check` on every push and pull
 request (`.github/workflows/ci.yml`, Node 24, no secrets).
 
 Manual end-to-end scripts in `scripts/` use real `git` and `git-lfs` and are never run

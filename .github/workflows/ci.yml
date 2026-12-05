@@ -40,8 +40,5 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Format, lint and typecheck
+      - name: Format, lint, typecheck and unit tests
         run: npm run check
-
-      - name: Unit tests
-        run: npm test
