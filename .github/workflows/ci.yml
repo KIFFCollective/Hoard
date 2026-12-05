@@ -1,4 +1,4 @@
-# Format, lint, typecheck and unit tests on every push and pull request.
+# Format, lint, typecheck and unit tests on every pull request and push to main.
 #
 # No secrets are needed: the unit tests mock `fetch`, so nothing reaches Cloudflare.
 # The live integration test (scripts/b2-integration.sh) stays a manual step, because it
@@ -11,6 +11,7 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 # The workflow only reads the repository.

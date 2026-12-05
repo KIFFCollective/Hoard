@@ -421,8 +421,8 @@ npm test        # unit tests (no network)
 npm run dev     # local Worker on vp dev
 ```
 
-GitHub Actions runs `npm ci` and `npm run check` on every push and pull
-request (`.github/workflows/ci.yml`, Node 24, no secrets).
+GitHub Actions runs `npm ci` and `npm run check` on every pull request and push to
+`main` (`.github/workflows/ci.yml`, Node 24, no secrets).
 
 Manual end-to-end scripts in `scripts/` use real `git` and `git-lfs` and are never run
 in CI. The main one is the integration test, which creates and deletes its own repo:
