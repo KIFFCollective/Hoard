@@ -418,14 +418,14 @@ LFS and a standalone LFS server is in `docs/FINDINGS.md`, section G1.
 ## Development
 
 ```
-pnpm run check  # format, lint and type check (vp check)
+pnpm run check  # format, lint, type check and unit tests
 pnpm test       # unit tests (no network)
 pnpm run dev    # local Worker on vp dev
 ```
 
-GitHub Actions runs `pnpm install --frozen-lockfile`, `pnpm run check`, `pnpm test` and
-`pnpm run build` on every push and pull request (`.github/workflows/ci.yml`, Node 26,
-no secrets).
+GitHub Actions runs `pnpm install --frozen-lockfile`, `pnpm run check` and
+`pnpm run build` on every pull request and push to `main`
+(`.github/workflows/ci.yml`, Node 26, no secrets).
 
 Manual end-to-end scripts in `scripts/` use real `git` and `git-lfs` and are never run
 in CI. The main one is the integration test, which creates and deletes its own repo:

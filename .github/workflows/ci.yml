@@ -1,4 +1,4 @@
-# Format, lint, typecheck, unit tests and the build on every push and pull request.
+# Format, lint, typecheck, unit tests and the build on every pull request and push to main.
 #
 # No secrets are needed: the unit tests mock `fetch`, so nothing reaches Cloudflare.
 # The live integration test (scripts/b2-integration.sh) stays a manual step, because it
@@ -11,6 +11,7 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 # The workflow only reads the repository.
@@ -46,11 +47,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Format, lint and typecheck
+      - name: Format, lint, typecheck and unit tests
         run: pnpm run check
-
-      - name: Unit tests
-        run: pnpm test
 
       - name: Build
         run: pnpm run build
