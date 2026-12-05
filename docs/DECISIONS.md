@@ -339,3 +339,26 @@ One short entry per non-obvious choice. Newest at the bottom.
   `void deploy` uploaded the Void 1.12.2 build. `scripts/b2-integration.sh` passed 58 of
   58 locally and then against production (FINDINGS B8). Moving local development values
   to varlock and Infisical (module 8.8) is filed for later (TODO, "Later").
+- 2026-12-05: Upgrade to Void 1.13.0 (from 1.12.2), Vite+ 1.9.0 (from 1.8.0),
+  vite-plus-core 8.4.0 and, through Void, hono 4.13.23. The `vite` override floor is now
+  `^8.4.0`. No code or config change was needed. `pnpm update --latest` updated the
+  existing lockfile; it was not regenerated, because this is one minor (trap 9.27).
+  - **Void is held at exactly `1.13.0`.** `pnpm update --latest` took 1.13.1, where
+    `vp dev` stops with "Worker var ACCOUNT_ID conflicts with a Cloudflare binding of the
+    same name" for any required `env.ts` value set in `.env` or the shell. `check` and
+    `build` passed anyway. The cause is a commit that is in 1.13.1 and not in 1.13.0; the
+    fix (void#1040) was merged but not released. TODO has the item to lift the hold.
+    None of the other 1.13.1 fixes touch what hoard uses; it also moves direct
+    Cloudflare deploys to native Build Output, which hoard does not get yet.
+  - Release notes: Vite+ 1.9.0's breaking changes (cached `vp run` tasks, `vp pack`
+    with `tsgo`, Rolldown parallel plugins) do not apply. Void 1.13.0 minifies
+    production Worker bundles by default; hoard does not depend on function or class
+    names at runtime, so the default stays. Its CORS change does not apply (no CORS).
+  - pnpm reports that `void` ships agent skills awaiting `pnpm approve`. Not approved.
+  - Checked: `pnpm run check` (81 of 81 tests), `pnpm run build`, `pnpm peers check`
+    (no issues), `pnpm why esbuild` (the override still applies, trap 9.28), and with a
+    temporary `.env` of dummy values, both `vp dev` and `vp preview` of the built Worker:
+    `/api/health` 200; Git `info/refs` and the LFS batch without credentials, an admin
+    call with a wrong token, and an expired token label all 401. Not run:
+    `scripts/b2-integration.sh` (needs real credentials and creates real repos and R2
+    objects) and no deploy.

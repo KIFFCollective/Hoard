@@ -45,3 +45,8 @@ Format: `- YYYY-MM-DD: what happened, what fixed it, versions involved.`
   background shell left `vp dev` and its `workerd.exe` child running and holding the
   port. Find the listener (`Get-NetTCPConnection -LocalPort <port> -State Listen`),
   check its command line names the project, and stop it and its children.
+- 2026-12-05: **Void 1.13.1 stops `vp dev` when a required `env.ts` value comes from
+  `.env` or the shell:** "Worker var NAME conflicts with a Cloudflare binding of the same
+  name". `check`, tests and `build` still pass, so only starting the dev server shows it.
+  Fixed upstream in void#1040, not yet released. Hold Void at exactly `1.13.0`, which
+  works (with Vite+ 1.9.0 and hono 4.13.23).
