@@ -19,11 +19,11 @@ resources.
 
 ## Maintenance
 
-- **[Agent] Upgrade to Void 1.13.0 and Vite+ 1.9.0** once `pnpm update --latest` offers
-  them (held by pnpm's minimum release age on 2026-12-03, DECISIONS). Raise the `vite`
-  override in `pnpm-workspace.yaml` to `^8.4.0` at the same time, and check that hono
-  moves to 4.13.23 (docs/STACK_NOTES.md). Do not use `pnpm add pkg@version` to get
-  there early: it writes `minimumReleaseAgeExclude` entries.
+- **[Agent] Lift the Void `1.13.0` hold** once a release after 1.13.1 is offered by
+  `pnpm update --latest`. 1.13.1 stops `vp dev` when a required `env.ts` value comes
+  from `.env` (fixed upstream in void#1040, not released on 2026-12-05). Go back to a
+  caret range, run `pnpm run dev` with `.env` present, and check `/api/health`. Until
+  then `pnpm update --latest` would move Void off the pin.
 - **[Agent] Merge template changes** with `pnpm dlx github:KIFFCollective/Pancakes update` (pancakes-update skill) when the stack template moves on.
 - **[Agent] Recheck Artifacts operations against the first invoice** (after the first
   billed month, which starts 2026-11-12). Compare the billed operation count with
