@@ -19,6 +19,7 @@ import {
   MAX_TOKEN_TTL,
   MIN_TOKEN_TTL,
   mintToken,
+  namespaceExists,
   revokeToken,
   type ArtifactsApiSettings,
   type MintedToken,
@@ -202,6 +203,11 @@ export function hoardRemote(requestUrl: string, namespace: string, name: string)
 // and `created_from` ("template" or "blank"). With `template: true` the repo is a fork of
 // the namespace's template repo; with `template: false` it is blank. Without the field,
 // hoard forks the template when it exists and creates a blank repo otherwise.
+//
+// The namespace must exist already. Artifacts would create a missing one on the fly
+// (FINDINGS, "Optional template"), so a typo in `namespace` would quietly make a new
+// namespace; hoard checks first and answers 404 instead (DECISIONS 2026-12-06). This costs
+// one extra REST call per create, and at worst one Artifacts operation (artifacts-api.ts).
 export function handleCreateRepo(request: Request, settings: AdminSettings): Promise<Response> {
   return runAdminAction(request, settings, "create repo", async () => {
     const body = await readJsonObject(request);
@@ -215,6 +221,14 @@ export function handleCreateRepo(request: Request, settings: AdminSettings): Pro
     if (choice === null) return errorResponse(400, "template must be true or false");
     const ns = namespace as string;
     const repo = name as string;
+
+    if (!(await namespaceExists(settings.api, ns))) {
+      return errorResponse(
+        404,
+        `namespace ${ns} does not exist; an operator creates it with the Artifacts REST API ` +
+          `(README, "Create a namespace"), then retries`,
+      );
+    }
 
     const createdFrom = await createFromTemplateOrBlank(settings.api, ns, repo, choice);
     if (createdFrom === "template missing") {

@@ -1,6 +1,6 @@
 // A small client for the Artifacts REST API, used by the admin routes (SPEC D9). It covers
-// only what hoard needs: read a repo's parent, create or fork a repo, delete a repo, and
-// mint, list and revoke tokens.
+// only what hoard needs: check that a namespace exists, read a repo's parent, create or
+// fork a repo, delete a repo, and mint, list and revoke tokens.
 // Status codes and response shapes were checked live in B7 (FINDINGS B7,
 // scripts/b7-rest-probe.ts).
 //
@@ -79,6 +79,24 @@ async function callApi<T>(
     throw new ArtifactsApiError(response.status, message);
   }
   return envelope.result as T;
+}
+
+// True when the namespace exists. `GET /namespaces/:namespace` answers 200 with the
+// namespace's details, or 404 "Namespace not found" (FINDINGS, "Unknown namespaces").
+// Cost: about 0.1 s, and one `namespace_get` usage event per call, also for a 404. The
+// pricing page bills "repo operations" and does not say whether this event is one; at
+// worst it is one operation ($0.15 per 1,000 past the 10,000 included each month).
+export async function namespaceExists(
+  settings: ArtifactsApiSettings,
+  namespace: string,
+): Promise<boolean> {
+  try {
+    await callApi(settings, "GET", namespace, "");
+    return true;
+  } catch (error) {
+    if (error instanceof ArtifactsApiError && error.status === 404) return false;
+    throw error;
+  }
 }
 
 // The parts of a repo's details hoard reads. `source` names the repo it was forked from as

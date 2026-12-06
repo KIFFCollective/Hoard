@@ -71,6 +71,23 @@ function stubFetch(upstream: Upstream): Call[] {
   return calls;
 }
 
+// For POST /admin/repos: the namespace "team" exists (GET namespace answers 200), and
+// every other request goes to `upstream`.
+function stubCreateFetch(upstream: Upstream): Call[] {
+  return stubFetch((method, url, body) =>
+    isNamespaceCheck({ method, url }) ? ok({ namespace: "team" }) : upstream(method, url, body),
+  );
+}
+
+function isNamespaceCheck(call: { method: string; url: string }): boolean {
+  return call.method === "GET" && call.url === apiBase;
+}
+
+// The calls that create something, without the namespace check every create starts with.
+function creatingCalls(calls: Call[]): Call[] {
+  return calls.filter((call) => !isNamespaceCheck(call));
+}
+
 function ok(result: unknown, status = 200): Response {
   return Response.json({ result, success: true, errors: [], messages: [] }, { status });
 }
@@ -177,7 +194,7 @@ describe("admin authentication", () => {
 
 describe("POST /admin/repos", () => {
   test("without a choice, forks the template when it exists and mints a write token", async () => {
-    const calls = stubFetch((method, url) => {
+    const calls = stubCreateFetch((method, url) => {
       if (url === `${apiBase}/repos/${TEMPLATE_REPO}/fork`) return ok({ token: "ignored" }, 201);
       if (url === `${apiBase}/tokens`) return ok(minted, 201);
       return fail(500, `unexpected ${method} ${url}`);
@@ -197,7 +214,7 @@ describe("POST /admin/repos", () => {
       scope: "write",
       expires_at: minted.expires_at,
     });
-    expect(calls.map((call) => call.body)).toEqual([
+    expect(creatingCalls(calls).map((call) => call.body)).toEqual([
       { name: "cheese" },
       { repo: "cheese", scope: "write", ttl: 3600 },
     ]);
@@ -205,7 +222,7 @@ describe("POST /admin/repos", () => {
   });
 
   test("never logs the minted token", async () => {
-    stubFetch((_method, url) => (url.endsWith("/fork") ? ok({}, 201) : ok(minted, 201)));
+    stubCreateFetch((_method, url) => (url.endsWith("/fork") ? ok({}, 201) : ok(minted, 201)));
     const log = vi.mocked(console.log);
     await handleCreateRepo(
       adminRequest("POST", "/admin/repos", { namespace: "team", name: "cheese" }),
@@ -217,7 +234,7 @@ describe("POST /admin/repos", () => {
   });
 
   test("validates the body before calling Artifacts", async () => {
-    const calls = stubFetch(() => ok({}));
+    const calls = stubCreateFetch(() => ok({}));
     const cases: unknown[] = [
       { namespace: "team", name: TEMPLATE_REPO },
       { namespace: "team", name: "bad/name" },
@@ -233,7 +250,7 @@ describe("POST /admin/repos", () => {
   });
 
   test("without a choice and without a template, creates a blank repo", async () => {
-    const calls = stubFetch((method, url) => {
+    const calls = stubCreateFetch((method, url) => {
       if (url === `${apiBase}/repos/${TEMPLATE_REPO}/fork`)
         return fail(404, "Repository not found");
       if (url === `${apiBase}/repos`) return ok({ name: "cheese" }, 201);
@@ -246,7 +263,7 @@ describe("POST /admin/repos", () => {
     );
     expect(response.status).toBe(201);
     expect(((await response.json()) as { created_from: string }).created_from).toBe("blank");
-    expect(calls.map((call) => [call.url, call.body])).toEqual([
+    expect(creatingCalls(calls).map((call) => [call.url, call.body])).toEqual([
       [`${apiBase}/repos/${TEMPLATE_REPO}/fork`, { name: "cheese" }],
       [`${apiBase}/repos`, { name: "cheese", default_branch: "main" }],
       [`${apiBase}/tokens`, { repo: "cheese", scope: "write", ttl: DEFAULT_TOKEN_TTL }],
@@ -254,7 +271,7 @@ describe("POST /admin/repos", () => {
   });
 
   test("template: true forks the template", async () => {
-    const calls = stubFetch((method, url) => {
+    const calls = stubCreateFetch((method, url) => {
       if (url === `${apiBase}/repos/${TEMPLATE_REPO}/fork`) return ok({}, 201);
       if (url === `${apiBase}/tokens`) return ok(minted, 201);
       return fail(500, `unexpected ${method} ${url}`);
@@ -265,11 +282,11 @@ describe("POST /admin/repos", () => {
     );
     expect(response.status).toBe(201);
     expect(((await response.json()) as { created_from: string }).created_from).toBe("template");
-    expect(calls).toHaveLength(2);
+    expect(creatingCalls(calls)).toHaveLength(2);
   });
 
   test("template: true without a template gets a 404 that says how to fix it", async () => {
-    const calls = stubFetch(() => fail(404, "Repository not found"));
+    const calls = stubCreateFetch(() => fail(404, "Repository not found"));
     const response = await handleCreateRepo(
       adminRequest("POST", "/admin/repos", { namespace: "team", name: "cheese", template: true }),
       settings,
@@ -279,11 +296,11 @@ describe("POST /admin/repos", () => {
     expect(error).toContain("team/template");
     expect(error).toContain('"template": false');
     // Only the fork was tried: no blank repo, no token.
-    expect(calls).toHaveLength(1);
+    expect(creatingCalls(calls)).toHaveLength(1);
   });
 
   test("template: false creates a blank repo without touching the template", async () => {
-    const calls = stubFetch((method, url) => {
+    const calls = stubCreateFetch((method, url) => {
       if (url === `${apiBase}/repos`) return ok({ name: "cheese" }, 201);
       if (url === `${apiBase}/tokens`) return ok(minted, 201);
       return fail(500, `unexpected ${method} ${url}`);
@@ -294,11 +311,14 @@ describe("POST /admin/repos", () => {
     );
     expect(response.status).toBe(201);
     expect(((await response.json()) as { created_from: string }).created_from).toBe("blank");
-    expect(calls.map((call) => call.url)).toEqual([`${apiBase}/repos`, `${apiBase}/tokens`]);
+    expect(creatingCalls(calls).map((call) => call.url)).toEqual([
+      `${apiBase}/repos`,
+      `${apiBase}/tokens`,
+    ]);
   });
 
   test("a blank repo whose name is taken gets Artifacts' 409", async () => {
-    stubFetch((_method, url) =>
+    stubCreateFetch((_method, url) =>
       url.endsWith("/fork")
         ? fail(404, "Repository not found")
         : fail(409, "repo already exists: cheese"),
@@ -310,8 +330,39 @@ describe("POST /admin/repos", () => {
     expect(response.status).toBe(409);
   });
 
+  test("a namespace that does not exist gets a 404 and nothing is created", async () => {
+    for (const template of [undefined, true, false]) {
+      const calls = stubFetch((method, url) =>
+        method === "GET" && url === apiBase
+          ? fail(404, "Namespace not found")
+          : fail(500, `unexpected ${method} ${url}`),
+      );
+      const response = await handleCreateRepo(
+        adminRequest("POST", "/admin/repos", { namespace: "team", name: "cheese", template }),
+        settings,
+      );
+      expect(response.status).toBe(404);
+      const error = ((await response.json()) as { error: string }).error;
+      expect(error).toContain("namespace team does not exist");
+      expect(error).toContain("Create a namespace");
+      // Only the namespace check: no fork, no create, no token.
+      expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([`GET ${apiBase}`]);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("a failed namespace check is passed on, and nothing is created", async () => {
+    const calls = stubFetch(() => fail(403, "Authentication error"));
+    const response = await handleCreateRepo(
+      adminRequest("POST", "/admin/repos", { namespace: "team", name: "cheese" }),
+      settings,
+    );
+    expect(response.status).toBe(502);
+    expect(calls).toHaveLength(1);
+  });
+
   test("an existing repo gets Artifacts' 409", async () => {
-    stubFetch(() => fail(409, "repo already exists: cheese"));
+    stubCreateFetch(() => fail(409, "repo already exists: cheese"));
     const response = await handleCreateRepo(
       adminRequest("POST", "/admin/repos", { namespace: "team", name: "cheese" }),
       settings,
@@ -320,7 +371,7 @@ describe("POST /admin/repos", () => {
   });
 
   test("a failed mint after the fork says the repo exists and how to finish", async () => {
-    stubFetch((_method, url) => (url.endsWith("/fork") ? ok({}, 201) : fail(500, "boom")));
+    stubCreateFetch((_method, url) => (url.endsWith("/fork") ? ok({}, 201) : fail(500, "boom")));
     const response = await handleCreateRepo(
       adminRequest("POST", "/admin/repos", { namespace: "team", name: "cheese" }),
       settings,
@@ -332,7 +383,7 @@ describe("POST /admin/repos", () => {
   });
 
   test("Artifacts refusing hoard's API token is a 502, not the caller's fault", async () => {
-    stubFetch(() => fail(403, "Authentication error"));
+    stubCreateFetch(() => fail(403, "Authentication error"));
     const response = await handleCreateRepo(
       adminRequest("POST", "/admin/repos", { namespace: "team", name: "cheese" }),
       settings,

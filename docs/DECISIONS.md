@@ -418,3 +418,15 @@ Entries by period, for finding things quickly:
   and `"template": true` restores the strict check); refusing unknown namespaces would need
   one extra lookup per create and is left to the operator (TODO). `scripts/b9-integration.sh`
   already sets its own `core.hooksPath`, so it got no change.
+- 2026-12-06 (unknown namespaces): `POST /admin/repos` refuses a namespace that does not
+  exist (operator decision), whatever `template` says: it answers 404 with a hint and
+  creates nothing. This replaces the tradeoff kept in the previous entry. The check is
+  `GET /namespaces/:ns` before any fork or create: one REST call (about 0.1 s) and one
+  `namespace_get` usage event per create, which at worst is billed as one operation
+  (FINDINGS, "Unknown namespaces"). A check after a failed fork was turned down: the
+  blank-repo path never forks, and Artifacts' `POST /repos` would already have created
+  the namespace. Operators create namespaces with `POST /artifacts/namespaces` or in
+  the dashboard (README, "Create a namespace"); hoard has no admin route for it, so
+  that stays a deliberate operator step. Small race left open: a namespace deleted
+  between the check and the create is created again by Artifacts, which needs an
+  operator deleting namespaces during a create.

@@ -170,6 +170,24 @@ Namespace names are 2 to 63 characters. Namespace and repo names start with a le
 digit and may contain letters, digits, `.`, `_` and `-`. hoard limits repo names to 100
 characters. The name `template` is reserved (see below).
 
+### Create a namespace
+
+hoard creates repos only in a namespace that already exists. `POST /admin/repos` for any
+other namespace answers `404` and creates nothing, so a typo cannot make a new namespace.
+Create a namespace once with the Artifacts REST API, using the same Cloudflare API token
+as `ARTIFACTS_API_TOKEN` (Artifacts Edit):
+
+```
+curl -X POST -H "Authorization: Bearer <ARTIFACTS_API_TOKEN>"   -H "Content-Type: application/json" -d '{"namespace":"<namespace>"}'   "https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/artifacts/namespaces"
+```
+
+The answer is `201`, or `409` if the namespace exists already. The Cloudflare dashboard
+can create namespaces too (Artifacts, Namespaces). Add
+`"jurisdiction":"eu"` or `"us"` to keep its repos in that region; this cannot be changed
+later. `scripts/create-repo.sh` also creates the namespace when it does not exist yet,
+because Artifacts creates one on demand for a direct `POST /repos`. An empty namespace
+can be deleted with `DELETE` on `.../artifacts/namespaces/<namespace>`.
+
 ### Optional, once per namespace: create the template repo
 
 When a namespace has a repo called `template`, new repos are forks of it and start with
@@ -210,6 +228,9 @@ the token over a safe channel. The token is their credential for both Git and LF
 `ttl` is the token lifetime in seconds. It is optional. The default is 2,592,000
 (30 days), the minimum is 60 and the maximum is 31,536,000 (one year). An existing name
 gets `409`.
+
+A namespace that does not exist gets `404` with a hint, whatever `template` says, and
+nothing is created (see "Create a namespace").
 
 `template` is optional and chooses how the repo starts:
 

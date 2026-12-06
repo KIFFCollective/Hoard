@@ -10,13 +10,6 @@ Garbage collection (B9) was deployed on 2026-12-06 in report mode (FINDINGS B9).
 before deploys and new resources. Finished work is recorded in the roadmaps,
 `docs/DECISIONS.md` and `docs/FINDINGS.md`, not here.
 
-- **[Operator] Decide whether `POST /admin/repos` should refuse unknown namespaces.**
-  Since the template became optional (deployed 2026-12-06), a mistyped namespace creates
-  a new namespace with a blank repo instead of answering 404, because Artifacts creates
-  namespaces on demand (FINDINGS, "Optional template"). Until then, send
-  `"template": true` to keep the strict check, or delete a stray namespace with
-  `DELETE .../artifacts/namespaces/<ns>`.
-
 - **[Operator] Read the first garbage collection report** before turning sweeping on.
   The manual dry run of 2026-12-06 found 1 candidate (a 3 byte test object in
   `test/test`, FINDINGS B9). The first scheduled run is Sunday 2026-12-13 03:00 UTC,
@@ -54,7 +47,8 @@ before deploys and new resources. Finished work is recorded in the roadmaps,
 - **[Agent] Recheck Artifacts operations against the first invoice** (after the first
   billed month, which starts 2026-11-12). Compare the billed operation count with
   `bash scripts/b5-usage.sh <month start>`. If they differ, revisit SPEC D8 (FINDINGS
-  B5 measured metric events, not billing).
+  B5 measured metric events, not billing). Also check whether `namespace_get` events
+  (one per `POST /admin/repos`, FINDINGS "Unknown namespaces") are billed.
 - **[Agent] Check each Void release for Artifacts binding support** in the pinned-secrets
   uploader (docs/ISSUES.md). If it lands, revisit SPEC D9 and whether the admin routes
   should move from the REST API to the binding.
