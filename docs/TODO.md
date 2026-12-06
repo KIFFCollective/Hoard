@@ -7,9 +7,28 @@ person (accounts, money, decisions).
 
 B5, B6, R7, B7 (admin routes, deployed 2026-11-08) and B8 (fork support) are done and
 deployed. On 2026-12-03 the pnpm and Void 1.12.2 changes were deployed and the
-integration test passed 58 of 58 locally and against production (FINDINGS B8). Next in
-`docs/roadmap/v2.md` is R8 (garbage collection design). Ask before deploys and new
-resources.
+integration test passed 58 of 58 locally and against production (FINDINGS B8). R8
+(garbage collection design) is written (FINDINGS R8). Next in `docs/roadmap/v2.md` is
+B9, which waits for the decision below. Ask before deploys and new resources.
+
+- **\[Operator\] Answer the R8 runner questions** (FINDINGS R8, questions 7 to 11).
+  The review of PR #3 settled the rest: all refs and reachable history, the batch
+  change, 30 day trash, `GC_TOKEN`, trash on repo delete, and no GitHub Actions. The
+  recommended runner is a Void cron job that starts a Cloudflare Sandbox (container)
+  with git and git-lfs. Open: starting Docker once to build and push the image, letting
+  the container reach the internet, how sweeping is switched on, the Containers plan
+  and deploy token permissions, and the schedule. B9 can start the parts that do not
+  depend on these (batch change, sweep service, GC routes, trash on delete).
+- **[Agent] In B9, probe whether R2 honors a conditional `DeleteObject`**
+  (`If-Unmodified-Since` or `If-Match`) with a throwaway `lfsx-test-` object. If it does,
+  use it to close the HEAD-then-move window (FINDINGS R8, race 3).
+- **\[Operator\] Before B9's first real sweep, add the R2 lifecycle rule** for the
+  `.trash/` prefix (30 days unless decided otherwise) on the LFS bucket. It is a bucket
+  setting, so an agent proposes the exact command and the maintainer runs or approves it.
+- **[Agent] In B9, confirm the Void Sandbox path before building on it**: that `void
+  deploy` with a registry image reference needs no Docker, that `void dev` still runs
+  without Docker, and whether Void exposes outbound intercepts (FINDINGS R8, questions 7
+  and 8). Ask before any deploy or new Cloudflare resource.
 
 - Note: `scripts/b2-integration.sh` loads `ADMIN_TOKEN` from `.env`, so `.env` must
   hold the same value as the hoard under test (local and production now match).

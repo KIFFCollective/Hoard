@@ -1491,3 +1491,457 @@ probe above), and the failure messages after a partial fork.
   concurrency).
 - Cost: each copy is one R2 Class A operation, and the fork's copies are stored, and
   billed, separately from the parent's.
+
+## R8: garbage collection design
+
+Date: 2026-12-05. Design only: no deletion code, no deploy, and no Cloudflare resources
+created or changed (nothing to add to the resources table). Evidence comes from hoard's
+own code and earlier findings, a local git-lfs experiment (`scripts/r8-lsfiles.sh`, no
+network), the git and git-lfs manuals shipped with git 2.53.0 and git-lfs 3.7.1, and the
+Cloudflare docs. The maintainer's decisions of 2026-12-05 (full mark and sweep, 14 day
+grace, trash with a lifecycle rule, a scheduled run) are recorded under "Decisions" at
+the end and folded into the recommended approach.
+
+Updated 2026-12-05 after the maintainer's review of PR #3 ("LGTM GO"): the reference
+policy, the batch change, the conditional delete probe, 30 day trash retention, a
+separate `GC_TOKEN` and trash for repo deletion are all accepted. The scheduled mark step
+must not run on GitHub Actions, because that adds a provider and hoard has to stand
+alone on Cloudflare. "Where the scheduled run happens" below is rewritten as a
+Cloudflare-only design, with new open questions at the end. SPEC D5 is settled except
+for those.
+
+### Sources
+
+- git-lfs 3.7.1 `git lfs help ls-files`: `--all` "inspects the full history of the
+  repository ... This will include previous versions of LFS objects that are no longer
+  found in the current tree". `--json` gives "a stable json format for scripts".
+- git-lfs 3.7.1 `git lfs help pre-push`: the hook reads the pushed ref range and pushes
+  the LFS objects of those commits to the LFS API; for a new branch "the list of Git
+  objects will be all of the Git objects in this branch"; deleting a branch uploads
+  nothing. `git lfs help push`: `--object-id` uploads named oids without any Git push.
+- git 2.53.0 `githooks.adoc`, pre-push: "called by git-push and can be used to prevent a
+  push from taking place". So LFS uploads finish before Git sends the pack, and the push
+  can still fail or be refused afterwards.
+- R2 object lifecycles (developers.cloudflare.com/r2/buckets/object-lifecycles/, updated
+  2026-10-26): rules can expire objects by age under a prefix; objects are "typically
+  removed within 24 hours" of expiry; every bucket has a default rule that aborts
+  multipart uploads seven days after they start.
+- R2 bucket locks page: `DeleteObjects` (multi-object delete) is supported, and R2
+  evaluates `If-Match` and `If-None-Match` on writes. No page found that says whether a
+  single `DeleteObject` honors `If-Match` or `If-Unmodified-Since` (searched 2026-12-05).
+  Not relied on below; B9 can probe it.
+- Workers limits page: CPU time 30 s by default on Workers Paid, raisable to 5 minutes;
+  10,000 subrequests per invocation (FINDINGS B7).
+- Artifacts REST API page: `GET /namespaces/:ns/repos` lists repos with `limit` and
+  `cursor`. No REST route was found for reading Git objects, commits or refs (searched
+  2026-12-05).
+- Correction (review update, 2026-12-05): the Artifacts Workers binding page and
+  `@cloudflare/workers-types` 5.20261201.1 (`ArtifactsRepo`) do have read methods:
+  `log({ ref, limit, offset })` (first-parent chain only), `readCommit(hash)` (returns
+  `treeHash` and `parents`), `readTree(hash)` (immediate children: name, mode, hash,
+  type; no size), `readBlob(hash)` and `readFile({ ref, path })`. There is no method that
+  lists refs. hoard cannot use the binding in production today: Void cannot deploy it
+  (SPEC D9, still true at 1.13.0). See option D below.
+- Cloudflare Containers docs (read 2026-12-05): limits page (instance types `lite` 1/16
+  vCPU, 256 MiB, 2 GB disk; `basic` 1/4 vCPU, 1 GiB, 4 GB; `standard-1` 1/2 vCPU, 4 GiB,
+  8 GB; image size up to the instance disk; 50 GB image storage per account); pricing
+  page (billed per 10 ms while running; Workers Paid includes 25 GiB-hours of memory,
+  375 vCPU-minutes and 200 GB-hours of disk a month; memory and disk are billed on the
+  provisioned size, CPU on active use); FAQ ("cold starts can often be in the 1-3 second
+  range", depending on image size; no fixed maximum runtime); local development guide
+  ("ensure that a Docker-compatible CLI tool and engine are installed and running");
+  image management (`wrangler deploy` with a Dockerfile "builds your container image
+  locally using Docker, then pushes it"; an image reference in the Cloudflare registry
+  is used as is); outbound traffic page (a Durable Object can intercept a container's
+  HTTP and HTTPS requests and add credentials, `enableInternet` defaults to false).
+- Cloudflare Sandbox docs (read 2026-12-05): a Linux sandbox is a Durable Object that
+  starts a container; the instance stops after the inactivity timeout (up to 6 hours),
+  on `destroy()`, when its main process exits, or on a platform event; "Cloudflare does
+  not guarantee that an instance runs for a set time". The managed image
+  `cloudflare/debian-trixie` is Node.js 24 on Debian Trixie slim, with no git.
+- Workers limits page (read 2026-12-05): a Cron Trigger invocation has a 15 minute wall
+  time limit, and up to 5 minutes of CPU (30 s by default) for intervals under an hour.
+- Void 1.13.0 docs in `node_modules/void/docs/`: `guide/jobs.md` (cron jobs in `crons/`,
+  `export const cron`, `defineScheduled`); `guide/sandboxes.md` (`getSandbox(id,
+  options)` from `void/sandbox`, `run(argv, { env, signal, cwd })`, `files`,
+  `destroy()`; `inactivityTimeoutMs` default 10 minutes; `enableInternet` default false;
+  "Run Docker for local development and direct deployments that build an image";
+  `sandbox.image` in `void.config.ts` takes a Dockerfile or a Cloudflare registry
+  reference; custom images must include the `sandbox-shim` binary from the
+  `cloudflare/sandbox` image matching Void's Sandbox SDK; the deploy token needs
+  Containers: Edit). Void's sandbox API has no outbound intercept option. Code read:
+  Void's pinned-secrets uploader (`bindingsFromOutput` in `dist/deploy-*.mjs`) handles
+  `durable-object` bindings, and the deploy step has sandbox container handling, so the
+  R7 blocker (no `artifacts` case) does not obviously apply. Not tested.
+- hoard code: the upload batch answers "no actions" when R2 already holds the oid with
+  the same size (`server/services/lfs.ts`, `buildBatchResponse`); uploads are one
+  presigned PUT with a signed SHA-256 checksum (FINDINGS B1); repo deletion lists the
+  prefix and deletes every object (`deleteRepoObjects`); fork copies stop with an error
+  on the first failed `CopyObject` (`copyRepoObjects`).
+
+### Local experiment: what `git lfs ls-files --all` sees on a mirror clone
+
+`scripts/r8-lsfiles.sh` builds a local bare "server" repo, pushes LFS pointers in six
+situations (objects stay local; only pointers move), deletes one branch on the server,
+then runs `git lfs ls-files --all --long` in a fresh `git clone --mirror`:
+
+```
+refs on mirror:
+  refs/heads/main
+  refs/heads/side
+  refs/tags/v-tag
+V1    --all:yes   first version of f.bin, overwritten, only in history
+V2    --all:yes   second version, file later removed, only in history
+SIDE  --all:yes   only on branch "side"
+TAG   --all:yes   only on a tag whose branch was deleted
+GONE  --all:no    only on a branch deleted on the server before the mirror clone
+CUR   --all:yes   in the current tree of main
+```
+
+A follow-up pushed the "gone" commit to `refs/custom/x` and fetched `+refs/*:refs/*`:
+`--all` then reported GONE again, so it scans every ref the mirror holds, not only heads
+and tags. It works in a bare repo and needs only pointer blobs, not LFS content.
+
+What it means: a mirror clone plus `git lfs ls-files --all` gives exactly "every LFS oid
+referenced by any commit reachable from any ref". It cannot see commits that no ref
+reaches (a deleted branch, history replaced by a force push), because Git does not
+send unreachable objects to a clone. Whether Artifacts keeps such commits internally
+does not matter: hoard cannot read them.
+
+### What becomes garbage
+
+| Kind                                                                                   | How it happens                                                                                                                          | Today                                   |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| G1. Objects of a deleted repo                                                          | `DELETE /admin/repos/...` deletes the prefix (B7)                                                                                       | Handled                                 |
+| G2. Late uploads to a deleted repo                                                     | Uploads in the few seconds Artifacts still accepts the old token after the delete (FINDINGS B7), after hoard listed the prefix          | Orphaned; README says repeat the DELETE |
+| G3. Uploads whose commit never arrived                                                 | Pre-push uploads, then the push fails or is refused (non-fast-forward, 64 MiB pack limit, revoked write check); or `git lfs push` alone | Kept forever                            |
+| G4. Objects only reachable from deleted branches or rewritten history                  | Branch deleted, force push, history rewrite (`git lfs migrate`, filter-repo)                                                            | Kept forever                            |
+| G5. Objects a fork copied but never references                                         | `copy-from-parent` copies every parent object, including ones the parent added after the fork point                                     | Kept forever                            |
+| Not garbage sources: partial uploads, corrupt objects, objects shared through a parent | Uploads are single PUTs (no multipart, so nothing half-written), R2 checks the signed SHA-256, and forks never read a parent (D7)       | n/a                                     |
+
+Old versions of a file that are still in reachable history are not garbage under any
+option below; they are what LFS is for.
+
+### Options compared
+
+| Option                                   | Frees                       | Risk of deleting a needed object                  | Cost and effort                                                     |
+| ---------------------------------------- | --------------------------- | ------------------------------------------------- | ------------------------------------------------------------------- |
+| (a) Never delete (v1)                    | nothing                     | none                                              | none; storage grows (R2 $0.015 per GB-month above 10 GB)            |
+| (b) Delete a repo's prefix with the repo | G1 (built in B7)            | none beyond deleting the repo itself              | built                                                               |
+| (b+) (b) plus an orphan-prefix sweep     | G1, G2                      | low: prefixes with no repo, behind a grace period | small: list repos, list top-level prefixes                          |
+| (c) Mark and sweep inside live repos     | G2, G3, G4 (per policy), G5 | real unless the races below are closed            | an operator script, a new admin route, a change to the upload batch |
+
+### The races, and how to close them
+
+Mark and sweep reads the references at time R, lists R2, and deletes at time D. Three
+races matter. Downloads are not one of them: a download only needs objects that are
+referenced, and referenced objects are never candidates. (A user who checks out a commit
+the server no longer reaches, from an old local clone, can get a 404. That is the
+reference policy working as chosen, not a race.)
+
+1. Upload before push (G3 in reverse). git-lfs uploads in pre-push, then Git sends the
+   pack. Between them the object is unreferenced. A grace period on R2 `LastModified`
+   covers this: never delete an object younger than the grace period. It also covers a
+   refused push that the user fixes and retries later, if they retry within the grace.
+2. Dedupe answer for an old unreferenced object (the important one). Example: a file was
+   on a branch that was deleted months ago; the user restores it on a new branch. The
+   batch finds the old object in R2 with the right size and answers "no actions", so
+   git-lfs uploads nothing. If the sweep deletes the object before the push lands, the
+   server ends up with a commit whose LFS object is gone. The grace period does not help,
+   because the object is old. Nobody is told; the user notices only when someone else
+   fails to download it. It can be repaired with `git lfs push --all origin` from a clone
+   that has the file, which reuploads missing objects.
+   Proposed fix, inside hoard's upload batch: answer "exists" only for objects younger
+   than a refresh age (grace minus 1 day). For an older object, answer with an upload
+   action as if it were missing. git-lfs then uploads it again, which resets
+   `LastModified`, so the sweep's age check protects it. Cost: rare reuploads of old
+   objects (git-lfs only sends oids the remote's refs do not already reach), one PUT
+   each. No new storage, no new state.
+   Why it is safe: if the batch at time T saw the object younger than grace minus 1 day,
+   it is still younger than the grace at any delete before T plus 1 day. So every push
+   that lands within a day of its batch is safe, and pushes land seconds after their
+   batch.
+3. Upload during the sweep. The sweep's R2 listing at time L says an object is old. A
+   user then reuploads it (race 2's fix, or a plain upload after an earlier sweep) and
+   pushes. The sweep deletes the fresh copy using its stale listing. Close it by
+   checking the age again with HEAD immediately before each DELETE, and by stopping
+   deletions if a run lasts longer than one hour (so the "1 day" margin above holds).
+   A HEAD followed by a DELETE still leaves a window of milliseconds. Closing it fully
+   needs a conditional delete (`If-Unmodified-Since`), which R2's docs do not mention
+   for DeleteObject; B9 can probe it with a throwaway object. Flagged below.
+
+Fork copies: a sweep of a parent can delete an unreferenced object while a fork copy of
+the same parent is running; `copyRepoObjects` then stops with a 502 on the 404. The
+object was unreferenced in the parent, so the fork does not need it, but the operator
+has to rerun `copy-from-parent`. B9 should make the copy skip a source that is gone
+(`NoSuchKey`) and count it, rather than fail. Copies refresh `LastModified` on the
+destination (FINDINGS B8), so a fresh fork is fully protected by the grace period.
+
+### Grace period
+
+Decided (2026-12-05): 14 days by R2 `LastModified`, with the batch refresh age at 13 days.
+The reasoning that led to the proposal:
+
+- The grace only has to cover the gap between an upload and its commit landing: seconds
+  normally; hours to days when a push is refused (non-fast-forward, 64 MiB pack limit)
+  and the user returns to it after a weekend or a holiday; `git lfs push` used to seed
+  objects ahead of a commit.
+- Keeping garbage longer is cheap: 14 days of 100 GB of garbage is about $0.70 at R2
+  Standard prices. Deleting too early can lose the only server copy.
+- The roadmap's example of 7 days is the floor. 14 days covers a two-week absence
+  between a refused push and its retry. Longer only delays reclaiming space.
+- Because R2 cannot backdate `LastModified`, tests need the grace as a parameter. The
+  code should refuse a grace below 1 day unless a test flag is set.
+
+### What counts as a reference
+
+Two policies are possible through Git:
+
+- All refs and all reachable history (recommended): every oid that `git lfs ls-files
+  --all` reports on a mirror clone. Old versions stay while any ref reaches them.
+  Deleting a branch or force-pushing frees that branch's unique objects after the grace
+  period.
+- Only the tips of refs (the current tree of each branch and tag): frees old versions as
+  well. Rejected: `git checkout <old commit>` and `git lfs fetch --all` would 404, which
+  breaks LFS's normal promise that history is complete.
+
+"Keep everything that was ever referenced, even after a force push" is not available
+without hoard recording references itself at push time (a hook on receive-pack, which
+hoard does not have and would need new state). An operator who wants old history kept
+can tag it before rewriting.
+
+### Recommended approach (updated with the 2026-12-05 decisions)
+
+(b+) and (c) together, with the three race fixes, run on a schedule, moving candidates
+to `.trash/` instead of deleting them, dry run by default:
+
+1. Upload batch change (in hoard): answer "exists" only for objects younger than the
+   refresh age (13 days); otherwise hand out an upload URL. Small, unit-testable, ships
+   before any sweep runs. Without it, (c) is not safe. (Accepted in review.)
+2. The mark step, per repo: mint a 10 minute read token, `git clone --mirror` into a
+   temporary directory, then `git lfs ls-files --all --json` for the referenced oids.
+   Only this step needs git and git-lfs. It runs in two places with the same shell
+   script (`scripts/gc-mark.sh`, which prints one oid per line):
+   - Scheduled: inside a Cloudflare Sandbox (a container) that hoard's own Worker starts
+     from a Void cron job (see "Where the scheduled run happens"). The Worker does
+     everything else in process, through the same services as the routes below.
+   - By hand: `scripts/gc.ts` on an operator's machine, which runs `gc-mark.sh` locally
+     and calls the GC admin routes with `GC_TOKEN`. Useful for a dry run before
+     enabling the schedule, and for one repo after an incident.
+3. The sweep, per repo (a service in `server/services/`, also exposed as GC admin
+   routes): list the repo's objects (key, size, `LastModified`) and compute candidates:
+   unreferenced and older than 14 days. Dry run (the default) only reports them. In
+   sweep mode, per oid: HEAD the object and skip it if it is now younger than 14 days
+   (race 3); `CopyObject` it to `.trash/<namespace>/<repo>/<oid>`; then DELETE the
+   original. If the copy fails, the original is left in place (fail closed). At most
+   1,000 oids per route call. Every move is logged (oid, size, `LastModified`, never a
+   token). Also report orphan prefixes (G2): R2 prefixes under a namespace with no repo
+   of that name, moved to trash under the same 14 day rule.
+4. A run stops sweeping after one hour (the cron run is capped at 15 minutes anyway),
+   and never sweeps a repo whose mirror clone or `ls-files` failed (no reference list
+   means no candidates).
+5. An R2 lifecycle rule on the bucket, prefix `.trash/`, expires objects after 30 days
+   (accepted in review). R2 removes them "typically within 24 hours" after that
+   (lifecycle docs). The rule is a bucket setting: the operator adds it with
+   `wrangler r2 bucket lifecycle add` before the first real sweep, after confirming the
+   prefix is exactly `.trash/` (a rule with no prefix would expire every LFS object).
+6. Restoring is an operator action: copy `.trash/<namespace>/<repo>/<oid>` back to
+   `<namespace>/<repo>/<oid>`. B9 adds an admin route or a README recipe for it.
+7. Repo deletion (`DELETE /admin/repos/...`, B7) moves the repo's objects to
+   `.trash/<namespace>/<repo>/` with the same copy-then-delete step instead of deleting
+   them (accepted in review), so an accidental delete is recoverable on the LFS side for
+   30 days. The Git side is gone either way. Cost: one Class A operation per object.
+
+#### Why `.trash/` and not `trash/`
+
+R2 keys start with the namespace. `trash` is a valid Artifacts namespace name (letter or
+digit first, SPEC 6), so objects of a namespace called `trash` would live under
+`trash/<repo>/<oid>`, and a lifecycle rule on `trash/` would expire them. A leading `.`
+is not allowed in a namespace (`server/names.ts`), so `.trash/` can never collide with
+repo data. This follows the decision to use a trash prefix; only the spelling differs.
+
+#### Where the scheduled run happens
+
+Rewritten after the review: the mark step must run on Cloudflare only, with no GitHub
+Actions or other outside provider. It needs git and git-lfs, which a Worker cannot run
+(Workers have no processes or disk).
+
+| Option                                                                                                | Cost per month (20 repos, weekly)                                                  | Limits that matter                                                                                                                                                       | Cold start                                                                | How it reads Artifacts                                                                                                                      | Testing locally without Docker                                                                                                                  |
+| ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| A. GitHub Actions scheduled workflow                                                                  | n/a                                                                                | n/a                                                                                                                                                                      | n/a                                                                       | n/a                                                                                                                                         | n/a. Rejected in review: adds a provider.                                                                                                       |
+| B1. Void Sandbox (Cloudflare Container) with a custom image, started by a Void cron job (recommended) | About $0 extra: inside the Workers Paid included Containers usage (estimate below) | Cron run: 15 min wall time. Instance `basic`: 1 GiB memory, 4 GB disk (Artifacts repos are capped at 1 GB). Image up to the disk size; 50 GB image storage per account   | 1-3 s typical per the docs; plus image pull on first start. Measure in B9 | The Worker mints a 10 minute read token per repo and passes it to the command as an environment variable; the token never leaves Cloudflare | `gc-mark.sh` runs on any machine with git and git-lfs. Worker side: unit tests with a fake sandbox. The real container needs Docker or a deploy |
+| B2. As B1, but the default managed image, installing git and git-lfs with `apt-get` on each run       | As B1, plus a minute or so of instance time per run                                | As B1. Each run depends on Debian package mirrors being up, and package versions float                                                                                   | As B1, plus the package install (tens of seconds)                         | As B1                                                                                                                                       | As B1. No image to build, so no Docker is ever needed to deploy                                                                                 |
+| C. A JavaScript Git client (isomorphic-git) inside the Worker                                         | Workers only                                                                       | 128 MB memory for an in-memory clone; 30 s CPU by default; pack parsing is CPU heavy                                                                                     | none                                                                      | Git over HTTPS with a read token                                                                                                            | Yes. Rejected: new dependency, and it reimplements what git and git-lfs already do (SPEC section 2)                                             |
+| D. Walk history in the Worker with the Artifacts binding read methods                                 | Workers only, plus Artifacts operations per read if reads are billed (unknown)     | No method lists refs (would need the `info/refs` advertisement). Tree entries have no size, so every distinct blob in history is read to find pointers. Subrequest limit | none                                                                      | The binding, no token                                                                                                                       | Yes, with the local Artifacts binding. Blocked: Void cannot deploy the binding (SPEC D9)                                                        |
+| E. Dynamic Workers                                                                                    | Workers only                                                                       | JavaScript, Python or WebAssembly only, no git binary                                                                                                                    | none                                                                      | as C                                                                                                                                        | Same problem as C                                                                                                                               |
+
+Recommended: B1. It reuses `git lfs ls-files --all`, whose behavior the local
+experiment above proved, needs no new npm dependency (`void/sandbox` ships with Void),
+and keeps every credential inside Cloudflare. B2 is the fallback if building and pushing
+an image is not acceptable. D is worth revisiting if Void learns to deploy the binding,
+because it would remove the container, but it reimplements reachability and pointer
+detection, and its read costs are unknown.
+
+How B1 would work (for B9):
+
+1. `crons/gc.ts` (Void cron job, weekly, for example `0 3 * * 0`). It lists the repos of
+   each namespace through the existing REST service, in a random order each run.
+2. For each repo, it mints a 10 minute read token (existing service), then runs
+   `sandbox.run(["/usr/local/bin/gc-mark", remoteUrl], { env: { GC_READ_TOKEN },
+   signal: AbortSignal.timeout(5 * 60 * 1000) })` on `getSandbox("gc")`. The script sends
+   the token to git through `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_0=http.extraHeader` and
+   `GIT_CONFIG_VALUE_0`, so it never appears in a command line or a log, clones the
+   Artifacts remote with `--mirror` into a fresh directory, prints the oids from
+   `git lfs ls-files --all --json`, and removes the directory. A non-zero exit means no
+   sweep for that repo.
+3. The Worker parses the oids and calls the sweep service in process (dry run unless a
+   sweep setting is on; see open question 9). No `GC_TOKEN` is involved in the scheduled
+   path.
+4. It stops starting new repos after 10 minutes, so the run ends inside the 15 minute
+   cron limit. The random order means repos that do not fit this week are likely to be
+   reached next week. If B9 measures that a full pass does not fit, the next step is a
+   small per-repo "last run" marker under `.gc/` in R2 (not a namespace, so it can never
+   collide with repo data, and outside the `.trash/` lifecycle rule).
+5. At the end it calls `sandbox.destroy()`, so the instance stops billing at once.
+
+The image (`sandbox/Dockerfile`): Node.js on Debian Trixie slim (the base Void's guide
+shows), `git`, `git-lfs` and `ca-certificates` from Debian, the `sandbox-shim` binary from
+the `cloudflare/sandbox` image matching Void's Sandbox SDK version, and `gc-mark.sh`.
+Base images are pinned by digest, as Void requires for registry references. Building it
+needs Docker once per image change. It is then pushed to the account's Cloudflare
+registry, and `sandbox.image` in `void.config.ts` points at the digest-pinned reference,
+so an ordinary `pnpm run deploy` does not build anything (Void guide: a registry
+reference is used as is). Whether `void deploy` then really runs without Docker is
+open question 7.
+
+Internet access: Void's sandbox API has no outbound intercept, so the container needs
+`enableInternet: true` to reach the Artifacts Git endpoint. The risk is small (it runs
+only hoard's image and script, with argv rather than a shell, and repo names checked by
+`server/names.ts`), but it is wider than needed. Open question 8.
+
+Estimate for B1: 20 repos at about 1 minute each (clone and `ls-files`), weekly, is
+about 87 instance-minutes a month. On `basic` that is about 1.5 GiB-hours of memory (25
+included), at most 22 vCPU-minutes (375 included) and about 6 GB-hours of disk (200
+included). Ten times the repos still fits. The Durable Object behind the sandbox and the
+cron invocation are a few requests and minutes of duration, inside the Workers Paid
+allowance. Egress is small (the clone is ingress). Image storage counts against the
+50 GB per account limit; the pricing page does not list a price for it (open question
+10). So the budget line for the scheduled run is about $0 above the existing $5 Workers
+Paid plan at G1 volumes, to be confirmed with the dashboard after the first runs.
+
+Credential: decided in review, a separate `GC_TOKEN` (made with `pnpm run secrets gen
+GC_TOKEN`), accepted only by the GC admin routes (list objects, dry run report, sweep,
+restore) and not by repo create or delete. With B1 it is needed only for operator runs
+of `scripts/gc.ts`; the scheduled path calls the services in process. The only
+credential that enters the container is one 10 minute read token for one repo.
+
+Flagged tradeoff (simplicity versus correctness), after the decisions:
+
+- The full mark and sweep frees G3 to G5 but needs all three race fixes, and still has a
+  window of milliseconds between the HEAD and the copy in race 3 unless R2 supports
+  conditional deletes (question 3). With trash, the worst case is no longer a lost
+  object: an object a push needed sits in `.trash/` for 30 days, where the operator can
+  restore it (or `git lfs push --all origin` from any clone that has it reuploads it).
+- GO condition 3 (hoard holds no data that exists nowhere else) makes the residual risk
+  smaller still: every LFS object should also exist in at least one user's clone.
+- Trash costs one Class A operation per moved object and 30 more days of storage for
+  each. Both are small at G1 volumes.
+
+### Cost and limits
+
+- Artifacts: per repo per run, one `token_create` and one `pull` (the mirror clone),
+  plus one `namespace_list`-type call for the repo list (FINDINGS B5 event types). For 20
+  repos run weekly: about 170 operations a month, under 2% of the 10,000 included.
+- R2: listing is a Class A operation per 1,000 keys; HEAD is Class B; each move is one
+  `CopyObject` (Class A) plus a free DELETE; lifecycle expiry deletes are free. For
+  10,000 objects with 1,000 candidates: 10 list calls, 1,000 HEADs and 1,000 copies,
+  well inside the free tier. Trash storage: garbage is kept about 31 extra days.
+- Workers: each admin call stays under 10,000 subrequests if the sweep route takes at
+  most 1,000 oids (HEAD, copy and DELETE are 3 subrequests each) and the list route
+  returns 1,000 keys per call with a cursor. Both are I/O bound, far from 30 s of CPU.
+  Copies of large objects take seconds each (FINDINGS B8: 3.4 s for 100 MiB from local
+  dev), so the script should send smaller batches when objects are large.
+- Containers (option B1): about $0 above Workers Paid at G1 volumes (estimate under
+  "Where the scheduled run happens"). The mirror clones hold pointers only, and
+  Artifacts repos are capped at 1 GB, so the `basic` instance's 4 GB disk is enough.
+
+### How B9 is tested
+
+- Unit tests: oid parsing from `ls-files --json`; candidate selection (referenced, young,
+  old, malformed keys); the batch refresh rule at the boundary ages; dry run moves
+  nothing; the sweep route skips an object that became young, copies before it deletes,
+  and leaves the original when the copy fails; trash keys are always under `.trash/`;
+  the minimum grace check; the copy route skipping a missing source; the `GC_TOKEN`
+  route limits.
+- Integration (extend `scripts/b2-integration.sh`, with the grace set to seconds by the
+  test flag): in a throwaway `lfsx-test-b2-*` repo, push A on main (kept), push B on a
+  branch that is then deleted (candidate), upload C with `git lfs push --object-id`
+  and never push a commit (candidate), and keep D on a tag (kept). Then:
+  dry run lists exactly B and C and moves nothing; `--sweep` moves B and C and logs
+  them; R2 HEAD of B and C under the repo prefix is 404 and under `.trash/` is 200; A
+  and D are untouched; a fresh clone with `git lfs pull` passes its checksums. Restore
+  B from trash and download it again. Race 2: push B again on a new branch after its
+  object turned old: the batch must hand out an upload URL, and the next sweep keeps it.
+  Clean up the test's `.trash/` keys at the end (the lifecycle rule is not tested by
+  waiting 30 days; its configuration is checked with `wrangler r2 bucket lifecycle
+  list`).
+- Orphan prefix: delete a repo, upload into its prefix directly with the R2 key, confirm
+  the sweep reports it and moves it to trash after the grace.
+- Mark script without Docker: `scripts/gc-mark.sh` against local bare repos (as in
+  `scripts/r8-lsfiles.sh`), on any machine with git and git-lfs, including CI.
+- Cron handler without Docker: unit tests with a fake `getSandbox` that returns canned
+  `gc-mark` output, a failing exit code, and a timeout; check that a failed repo is
+  never swept, that the 10 minute budget stops new repos, that the token is passed only
+  in `env`, and that `destroy()` is always called.
+- Real container: needs either Docker running locally for `void dev` (ask the
+  maintainer first) or a deploy. After the maintainer agrees to deploy, trigger one
+  scheduled run in dry-run mode against production (for example through a temporary
+  cron schedule or a GC admin route that runs the same handler) and read its log
+  before turning sweeping on.
+
+### Decisions (maintainer, 2026-12-05)
+
+- Build the full mark and sweep (c), together with the orphan-prefix sweep (b+).
+- Grace period: 14 days by R2 `LastModified` (batch refresh age 13 days).
+- Move candidates to a trash prefix and let an R2 lifecycle rule do the final delete,
+  instead of deleting outright. Spelled `.trash/` (see above).
+- Run it on a schedule.
+
+From the review of PR #3 (2026-12-05, "LGTM GO"):
+
+- Reference policy: all refs and all their reachable history.
+- Accept the upload batch change (objects older than 13 days are uploaded again).
+- Probe a conditional R2 `DeleteObject` in B9 with a throwaway `lfsx-test-` object.
+- Trash retention: 30 days.
+- A separate `GC_TOKEN`, not `ADMIN_TOKEN`.
+- Repo deletion (B7) also moves objects to `.trash/`.
+- No GitHub Actions for the scheduled run: hoard must stand alone on Cloudflare. A
+  Cloudflare-only runner is recommended above (option B1, a Void Sandbox started by a
+  Void cron job), pending the open questions below.
+
+### Open questions for the maintainer
+
+Questions 1 to 6 of the first draft are answered (see "Decisions"). New ones from the
+Cloudflare-only redesign:
+
+7. Building the sandbox image needs Docker once per image change (and Docker stays off
+   on the maintainer's machine). Is it acceptable to start Docker for that one build and
+   push (`wrangler containers push`), with `void.config.ts` pointing at the digest-pinned
+   registry reference so normal deploys need no Docker? B9 must confirm that `void
+   deploy` with a registry reference really skips Docker, and whether `void dev` needs
+   Docker when `void/sandbox` is imported but no sandbox is started. If either answer is
+   no, option B2 (managed image, `apt-get` at run time) avoids building an image at all.
+8. Allow the GC container `enableInternet: true`? Void's sandbox API cannot restrict
+   egress to the Artifacts host. The alternative is the raw `ctx.container` API with
+   `interceptOutboundHttps`, which Void may not expose (B9 checks).
+9. How is sweeping turned on for the scheduled run: a plain setting (for example a
+   `GC_MODE` variable in `env.ts`, `report` by default and `sweep` when set), changed by
+   a deploy? The first runs stay in report mode until the maintainer has read a report.
+10. Budget: B1 is estimated at about $0 above the $5 Workers Paid plan (inside the
+    included Containers usage). Containers need Workers Paid and a deploy token with
+    Containers: Edit and Cloudchamber: Edit (Void guide), which hoard's current deploy
+    credential may not have. Image storage price is not on the Containers pricing page.
+    Confirm the plan and token, and check the dashboard after the first runs.
+11. Weekly is the proposed schedule. Is a weekly run (or a different day and hour) what
+    you want? The 14 day grace means a weekly run frees garbage 14 to 21 days after it
+    becomes unreferenced, plus 30 days in trash.
