@@ -5,33 +5,24 @@ person (accounts, money, decisions).
 
 ## Open now
 
-B5, B6, R7, B7 (admin routes), B8 (fork support) are done and deployed. R8 (design) is
-merged and B9 (garbage collection) is built and in review, **not deployed**. Next in
-`docs/roadmap/v2.md` is P1 (plan only). Ask before deploys and new resources.
+B5 to B9 are done and deployed (B9 garbage collection deployed 2026-12-06 in report
+mode, FINDINGS B9). Next in `docs/roadmap/v2.md` is P1 (plan only). Ask before deploys
+and new resources.
 
-B9 deploy checklist (everything below changes the cloud, so each step needs the
-maintainer's go-ahead; README, "Garbage collection", has the commands):
-
-- **[Operator] Confirm Workers Paid and the deploy credential** has Containers: Edit and
-  Cloudchamber: Edit. The wrangler OAuth login has both scopes (FINDINGS B9); the
-  credential `pnpm run deploy` uses was not checked.
-- **[Operator] Generate and adopt `GC_TOKEN`** (`pnpm run secrets gen GC_TOKEN`; the
-  newsecret skill). The Worker will not start without it (it is required in `env.ts`).
-  Optionally `GC_MODE`; it defaults to `report`.
-- **[Operator] Add the R2 lifecycle rule** for `.trash/` (30 days) on the LFS bucket,
-  before the first real sweep: `wrangler r2 bucket lifecycle add <bucket> trash-expiry
-  ".trash/" --expire-days 30`, then `lifecycle list` to confirm the prefix.
-- **[Operator] Approve the deploy.** It creates the cron trigger and the sandbox container
-  (image `hoard-gc:b9` is already pushed; `void.config.ts` pins its digest). First check
-  that `void deploy` really needs no Docker (not tested, FINDINGS B9).
-- **[Agent] After the deploy**: run `scripts/gc.ts` (dry run) against production, then
-  read the first weekly run's `gc-candidate` lines in the logs. Only then does the
-  operator set `GC_MODE=sweep`. Measure the container start time and one full run
-  against the 15 minute cron limit; if repos do not fit, add the per-repo "last run"
-  marker under `.gc/` (FINDINGS R8). Note the dashboard cost of the first runs.
-- **[Agent] Rerun `scripts/b9-integration.sh`** against production after the deploy
-  (`PROXY=<url> bash scripts/b9-integration.sh`; `.env` needs `GC_TOKEN` and
-  `ADMIN_TOKEN` equal to the deployed values).
+- **[Operator] Read the first garbage collection report** before turning sweeping on.
+  The manual dry run of 2026-12-06 found 1 candidate (a 3 byte test object in
+  `test/test`, FINDINGS B9). The first scheduled run is Sunday 2026-12-13 03:00 UTC:
+  its `gc-candidate` and `gc-repo` lines are in `void project logs`. To sweep, set
+  `GC_MODE=sweep` (in Infisical `prod:/hoard`, then `pnpm run deploy`).
+- **[Agent] After 2026-12-13, check the first scheduled run**: that the container
+  started, each repo got `gc-repo` (no `failed`), how long the run took against the 15
+  minute cron limit, and the Containers cost in the dashboard. If repos do not fit, add
+  the per-repo "last run" marker under `.gc/` (FINDINGS R8).
+- **[Agent] Rerun `scripts/b9-integration.sh` against production** when convenient
+  (`PROXY=https://hoard.<subdomain>.workers.dev`); `.env` now has the production
+  `GC_TOKEN` and `ADMIN_TOKEN`.
+- **[Agent] Check that `void deploy` works with Docker stopped** at the next deploy
+  (Docker was running during the B9 deploy, though no image was built).
 - **[Agent] Revisit the dev workaround** in `void.config.ts` (sandbox and `crons/` hidden
   from `vp dev`) when Void or the Cloudflare Vite plugin can skip containers in dev, or
   honors `dev.enable_containers`.

@@ -26,6 +26,7 @@ Everything created for the experiment, so it can be deleted. Prefix `lfsx-test-`
 | R5 test tokens   | Four Artifacts tokens for `test/test` minted by `scripts/r5-tokens.sh`: read 60 s, read 600 s, write 600 s, read 2 days (expires 2026-11-09). Values never printed or stored.                                                                                                                                                                                                  | 2026-11-07 | They expire on their own. To revoke earlier: dashboard (Artifacts, repo, tokens).                                                                         |
 | 2026-12-03 runs  | Integration runs after the pnpm and Void 1.12.2 upgrade: `lfsx-test-b2-1796340012` (local) and `lfsx-test-b2-1796346706` (deployed), each with a hoard-made fork, a REST-made fork, their short-lived tokens and R2 objects under their prefixes in `lfsx-test`. All deleted by the script through the admin route.                                                            | 2026-12-03 | Already deleted. Their tokens died with the repos.                                                                                                        |
 | B9 test runs     | `lfsx-test-b9-<time>` repos in namespace `test` from `scripts/b9-integration.sh`, with R2 keys under `test/<repo>/` and `.trash/test/<repo>/`. The script deletes the repo and every key it made; checked empty afterwards. Also the registry image `hoard-gc:b9` (digest `sha256:aeede1e1...`) in the account's Cloudflare registry, kept: the weekly run uses it.            | 2026-12-06 | Image: `wrangler containers images delete hoard-gc:b9`. Everything else already deleted.                                                                  |
+| B9 production    | Kept on purpose (B9 deploy, approved): container application `hoard-gc-sandbox` with Durable Object class `SandboxV1` on the `hoard` Worker, cron `0 3 * * SUN`, Worker secret `GC_TOKEN` (Infisical `prod:/hoard`), and lifecycle rule `trash-expiry` (`.trash/`, 30 days) on bucket `lfsx-test`.                                                                             | 2026-12-06 | Part of hoard. Rule: `wrangler r2 bucket lifecycle remove lfsx-test trash-expiry`.                                                                        |
 
 ## Wrong assumptions
 
@@ -1976,7 +1977,7 @@ or container created in the cloud (the image push was approved).
   `inference.scanDirs` (no `crons/`) when the command is `dev`, so `pnpm run dev` starts
   without Docker and `/api/health` answers 200. `vp build` (not dev) writes the container
   (`containers` with the registry image, class `SandboxV1`) and the cron trigger
-  (`0 3 * * 0`) into `dist/ssr/wrangler.json`, with no Docker involved. Not verified:
+  (then `0 3 * * 0`, later changed to `0 3 * * SUN`, see the deploy below) into `dist/ssr/wrangler.json`, with no Docker involved. Not verified:
   `void deploy` itself (not run; no deploy approved). Docker was needed once, for
   `docker build` and `wrangler containers push`.
 - **Image.** `sandbox/Dockerfile`: node:26.12.1-trixie-slim, git 2.47.3, git-lfs 3.6.1,
@@ -2035,3 +2036,42 @@ or container created in the cloud (the image push was approved).
 - Orphan detection trusts Artifacts' 404 for "no such repo"; any other answer leaves the
   prefix alone.
 - `pnpm run dev` cannot exercise the container or the cron (see Q7 above).
+
+### Deploy (2026-12-06)
+
+Operator approved the deploy; done with the secrets workflow (newsecret skill, same as
+techstacks main).
+
+- Plan and scopes: the account already runs Containers and Durable Objects (paparazzi's
+  container app, coworkers' Durable Objects), which need Workers Paid; reading
+  `/subscriptions` directly is refused (403) to the Cloudflare connector, so the plan was
+  confirmed by that evidence rather than the billing page. The wrangler login has
+  `containers (write)` and `cloudchamber (write)`; Void's own OAuth login (`void
+  cloudflare status`: OAuth Token, the same account) deployed the container, so it has
+  them too.
+- **Container name clash.** `wrangler containers list` showed an existing application
+  `void-sandbox-v1` (Void's default name), owned by `paparazzi_SandboxV1`. Container
+  application names are unique per account, so hoard now sets `sandbox.containerName:
+  "hoard-gc-sandbox"`. After the deploy both exist; paparazzi's was not modified (same
+  `last modified` 2026-11-06).
+- `GC_TOKEN`: `pnpm run secrets gen GC_TOKEN` (Infisical `prod:/hoard`), pushed by the
+  deploy; copied from Infisical into the operator's `.env` files without printing.
+  `GC_MODE` is not set anywhere, so it is `report`.
+- Lifecycle rule on bucket `lfsx-test`: `trash-expiry`, prefix `.trash/`, expire after 30
+  days (`wrangler r2 bucket lifecycle list` shows exactly that, next to the default
+  multipart abort rule).
+- `pnpm run deploy` refused first: the new Durable Object class `SandboxV1` (migration
+  tag `void-sandbox-v2`, new class, no data) needs `void deploy --platform cloudflare
+  --atomic`. The atomic deploy then published the Worker but Cloudflare refused the cron
+  `0 3 * * 0` ("invalid cron string", code 10100): Cloudflare numbers weekdays 1 to 7
+  from Sunday. Changed to `0 3 * * SUN` and deployed again: "1 cron job scheduled",
+  container application `hoard-gc-sandbox` ready, `/api/health` 200. Docker happened to
+  be running, but the deploy log shows no image build; whether `void deploy` works with
+  Docker stopped is still untested.
+- Dry run against production (`scripts/gc.ts`, local mark step, report route): 2 repos
+  with objects, 13 objects, 12 referenced, 0 young, 1 garbage candidate:
+  `test/test` oid `2daeb34e...` (3 bytes, last modified 2026-11-07), a leftover of the
+  R4/R6 tests. Nothing moved. `test/lfsx-test-seed`: 2 objects, both referenced.
+- Not yet seen: the scheduled run inside the container. The first one is Sunday
+  2026-12-13 03:00 UTC, in report mode. There is no manual trigger on production
+  without adding `CRON_SECRET` (Void's documented trigger), which was not done.
