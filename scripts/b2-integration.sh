@@ -183,6 +183,13 @@ check $? "wrong admin token: 401 (got $r)"
 r="$(admin POST /admin/repos "{\"namespace\":\"$NAMESPACE\",\"name\":\"template\"}")"
 [ "$r" = "400" ]
 check $? "the reserved template name: 400 (got $r)"
+# A namespace that does not exist is refused before anything is created, whatever the
+# template choice. lfsx-test-no-such-ns is never created by any script.
+for choice in "" ',"template":true' ',"template":false'; do
+  r="$(admin POST /admin/repos "{\"namespace\":\"lfsx-test-no-such-ns\",\"name\":\"$REPO\"$choice}")"
+  [ "$r" = "404" ] && grep -q "does not exist" "$WORK/admin.json"
+  check $? "unknown namespace${choice:+ ($choice)}: 404 that names it (got $r)"
+done
 
 say "-- setup: create $REPO from the template through POST /admin/repos"
 r="$(admin POST /admin/repos "{\"namespace\":\"$NAMESPACE\",\"name\":\"$REPO\",\"ttl\":3600}")"

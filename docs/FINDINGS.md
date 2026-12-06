@@ -10,25 +10,26 @@ HTTP status codes and response bodies. Redact `Authorization` headers, tokens an
 The sections below appear in the order they were written, so the milestone numbers
 are not in order. Each line gives the outcome.
 
-| Section           | Outcome                                                                                            |
-| ----------------- | -------------------------------------------------------------------------------------------------- |
-| R0                | A plain Artifacts repo works with stock git, and tokens work as Bearer or Basic auth.              |
-| R1                | Artifacts has no LFS server, so `info/lfs/objects/batch` answers 404.                              |
-| R3                | A Void route passes Git smart HTTP through to Artifacts unchanged, locally and deployed (SPEC D1). |
-| R4                | git-lfs works with presigned R2 URLs signed by `aws4fetch`.                                        |
-| R5                | Auth option A: forward the caller's Artifacts token and check it against Artifacts (SPEC D2).      |
-| R2                | Artifacts limits: 32 MiB per object and 64 MiB per push.                                           |
-| R6                | New repos get a seeded `.gitattributes` from an operator script (SPEC D4).                         |
-| G1                | GO for Phase 2, for small teams with operator-managed repos.                                       |
-| B1, B2            | R2 enforces the signed checksum; the LFS handler and the integration test pass.                    |
-| B5                | hoard's access checks produce no Artifacts usage events, so no cache is needed (SPEC D8).          |
-| B6                | Expired tokens get 401, so git asks for a new token.                                               |
-| R7                | The Artifacts binding works locally, but Void cannot deploy it, so hoard uses the REST API (D9).   |
-| B7                | Admin routes for repos and tokens, tested locally and deployed.                                    |
-| B8                | Forks get copies of their parent's LFS objects (SPEC D7).                                          |
-| R8                | Garbage collection design: mark and sweep, 14 day grace, `.trash/` for 30 days (SPEC D5).          |
-| B9                | Garbage collection built and deployed 2026-12-06 in report mode.                                   |
-| Template optional | Blank repos through `POST /admin/repos`; a global `core.hooksPath` stops git-lfs uploads.          |
+| Section            | Outcome                                                                                            |
+| ------------------ | -------------------------------------------------------------------------------------------------- |
+| R0                 | A plain Artifacts repo works with stock git, and tokens work as Bearer or Basic auth.              |
+| R1                 | Artifacts has no LFS server, so `info/lfs/objects/batch` answers 404.                              |
+| R3                 | A Void route passes Git smart HTTP through to Artifacts unchanged, locally and deployed (SPEC D1). |
+| R4                 | git-lfs works with presigned R2 URLs signed by `aws4fetch`.                                        |
+| R5                 | Auth option A: forward the caller's Artifacts token and check it against Artifacts (SPEC D2).      |
+| R2                 | Artifacts limits: 32 MiB per object and 64 MiB per push.                                           |
+| R6                 | New repos get a seeded `.gitattributes` from an operator script (SPEC D4).                         |
+| G1                 | GO for Phase 2, for small teams with operator-managed repos.                                       |
+| B1, B2             | R2 enforces the signed checksum; the LFS handler and the integration test pass.                    |
+| B5                 | hoard's access checks produce no Artifacts usage events, so no cache is needed (SPEC D8).          |
+| B6                 | Expired tokens get 401, so git asks for a new token.                                               |
+| R7                 | The Artifacts binding works locally, but Void cannot deploy it, so hoard uses the REST API (D9).   |
+| B7                 | Admin routes for repos and tokens, tested locally and deployed.                                    |
+| B8                 | Forks get copies of their parent's LFS objects (SPEC D7).                                          |
+| R8                 | Garbage collection design: mark and sweep, 14 day grace, `.trash/` for 30 days (SPEC D5).          |
+| B9                 | Garbage collection built and deployed 2026-12-06 in report mode.                                   |
+| Template optional  | Blank repos through `POST /admin/repos`; a global `core.hooksPath` stops git-lfs uploads.          |
+| Unknown namespaces | `GET namespace` checks existence (one `namespace_get` event); `POST /namespaces` creates one.      |
 
 ## Throwaway resources
 
@@ -2139,7 +2140,8 @@ So the fork of the missing template answered 404, and `POST /repos` then created
 repo and, with it, the namespace that did not exist. Consequence: a mistyped
 `namespace` in `POST /admin/repos` now makes a new namespace with a blank repo, where it
 used to answer 404. Sending `"template": true` keeps the old strict behavior. Both the
-repo and the namespace were deleted; nothing is left behind.
+repo and the namespace were deleted; nothing is left behind. Since changed: hoard now
+refuses unknown namespaces ("Unknown namespaces" below).
 
 ### git-lfs uploads nothing when core.hooksPath is set globally
 
@@ -2152,3 +2154,53 @@ With the script pointing `core.hooksPath` at a folder holding only
 `exec git lfs pre-push "$@"`, all checks passed. `scripts/b9-integration.sh` already
 handles this: it sets `core.hooksPath` to the clone's own hooks folder and runs
 `git lfs install --local`, so it needs no change.
+
+## Unknown namespaces (2026-12-06)
+
+The operator decided that `POST /admin/repos` refuses a namespace that does not exist.
+Docs: the Artifacts REST API page (developers.cloudflare.com/artifacts/api/rest-api/)
+lists `GET /artifacts/namespaces/:namespace` (get), `POST /artifacts/namespaces
+{namespace, jurisdiction?}` (create, account-level), and `DELETE` (namespace must be
+empty). The dashboard can also create namespaces (changelog 2026-06-17).
+
+### REST probes (21:56 UTC, API token redacted)
+
+```
+GET  namespaces/test (5 times)                 200  0.07 to 0.13 s
+GET  namespaces/lfsx-test-nope (5 times)       404  "Namespace not found" (code 10200), 0.11 to 0.34 s
+POST namespaces {namespace: lfsx-test-ns-<t>}  201  {namespace, jurisdiction: "unrestricted", repo_count: 0, ...}
+POST the same again                            409  "Namespace already exists" (code 10201)
+GET  namespaces/lfsx-test-ns-<t>               200
+DELETE namespaces/lfsx-test-ns-<t>             204
+GET  after delete                              404
+```
+
+### Cost per check
+
+`bash scripts/b5-usage.sh 2026-12-06T21:55:00Z`, about 3 minutes later:
+
+```
+21:56  test/_directory            action  namespace_get     5
+21:56  lfsx-test-nope/_directory  error   clientError       5  namespace_get rejected
+21:56  lfsx-test-ns-<t>/_directory action namespace_create  1
+21:56  lfsx-test-ns-<t>/_directory action namespace_get     1
+21:56  lfsx-test-ns-<t>/_directory action namespace_delete  1
+21:56  _account/_directory        error   clientError       1  namespace_create rejected
+21:56  lfsx-test-ns-<t>/_directory error  clientError       1  namespace_get rejected
+```
+
+Unlike hoard's `info/refs` access check (B5: no event), every namespace GET produces one
+usage event, a 404 included. The pricing page (updated 2026-11-16, billing from
+2026-11-19) bills "repo operations, such as `create`, `push`, `pull`, and `clone`" and
+does not say whether `namespace_get` is one. So the check costs one REST call (about
+0.1 s) per create and, at worst, one billed operation: $0.00015 past the 10,000
+included per month. A create already costs at least `create` or `fork` plus
+`token_create`. The first invoice check in TODO now covers this event too.
+
+### Integration run
+
+`scripts/b2-integration.sh` against `vp dev`, 66 of 66 passed, including the new step:
+`POST /admin/repos` for `lfsx-test-no-such-ns` answered 404 "namespace ... does not exist"
+with no template field, with `true` and with `false`. The usage data shows 3 rejected
+`namespace_get` events for it and no create or fork, so nothing was created. The script's
+own repos were deleted by the script.
