@@ -410,3 +410,11 @@ Entries by period, for finding things quickly:
   maintainer's machine) otherwise replaces `.git/hooks`, git-lfs uploads nothing, and every
   LFS check fails (FINDINGS, "Optional template"). The script also reads `objects_trashed`,
   the field B9 renamed.
+- 2026-12-06 (optional template deploy): Deployed with `pnpm run deploy` after the
+  operator approved PR #7; `GC_MODE` was not touched. A live check confirmed the fallback
+  to a blank repo when a namespace has no template (FINDINGS, "Optional template").
+  Flagged tradeoff: Artifacts creates a missing namespace on `POST /repos`, so a mistyped
+  namespace now gets a new namespace and a blank repo instead of a 404. Kept as is (simple,
+  and `"template": true` restores the strict check); refusing unknown namespaces would need
+  one extra lookup per create and is left to the operator (TODO). `scripts/b9-integration.sh`
+  already sets its own `core.hooksPath`, so it got no change.
