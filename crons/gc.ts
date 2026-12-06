@@ -8,7 +8,8 @@ import { gcSettings } from "../server/settings.ts";
 
 // Weekly garbage collection (B9), Sundays at 03:00 UTC. What it does with the garbage is
 // GC_MODE: "report" (the default) only logs candidates, "sweep" moves them to .trash/.
-export const cron = "0 3 * * 0";
+// Cloudflare numbers weekdays 1 to 7 from Sunday and refuses "0", so the day is named.
+export const cron = "0 3 * * SUN";
 
 export default defineScheduled(async () => {
   const settings = gcSettings();

@@ -373,3 +373,10 @@ One short entry per non-obvious choice. Newest at the bottom.
   sandbox and `crons/` from inference when the command is `dev`, because Void's dev server
   otherwise needs container support that does not exist on Windows. Repo delete now
   moves objects to `.trash/` (field `objects_trashed`, cap 2,000 per call).
+- 2026-12-06 (B9 deploy): The sandbox container is named `hoard-gc-sandbox`, not Void's
+  default `void-sandbox-v1`, because paparazzi already owns that name on this account and
+  container application names are account-wide. The weekly cron is `0 3 * * SUN`
+  (Cloudflare refuses `0` for Sunday). Deploys that add or change a Durable Object class
+  need `void deploy --platform cloudflare --atomic` once; `pnpm run deploy` (staged) is
+  still the default. No `CRON_SECRET` was added just to trigger the cron by hand; the first
+  scheduled report comes on 2026-12-13.
