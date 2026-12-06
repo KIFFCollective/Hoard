@@ -10,24 +10,25 @@ HTTP status codes and response bodies. Redact `Authorization` headers, tokens an
 The sections below appear in the order they were written, so the milestone numbers
 are not in order. Each line gives the outcome.
 
-| Section | Outcome                                                                                            |
-| ------- | -------------------------------------------------------------------------------------------------- |
-| R0      | A plain Artifacts repo works with stock git, and tokens work as Bearer or Basic auth.              |
-| R1      | Artifacts has no LFS server, so `info/lfs/objects/batch` answers 404.                              |
-| R3      | A Void route passes Git smart HTTP through to Artifacts unchanged, locally and deployed (SPEC D1). |
-| R4      | git-lfs works with presigned R2 URLs signed by `aws4fetch`.                                        |
-| R5      | Auth option A: forward the caller's Artifacts token and check it against Artifacts (SPEC D2).      |
-| R2      | Artifacts limits: 32 MiB per object and 64 MiB per push.                                           |
-| R6      | New repos get a seeded `.gitattributes` from an operator script (SPEC D4).                         |
-| G1      | GO for Phase 2, for small teams with operator-managed repos.                                       |
-| B1, B2  | R2 enforces the signed checksum; the LFS handler and the integration test pass.                    |
-| B5      | hoard's access checks produce no Artifacts usage events, so no cache is needed (SPEC D8).          |
-| B6      | Expired tokens get 401, so git asks for a new token.                                               |
-| R7      | The Artifacts binding works locally, but Void cannot deploy it, so hoard uses the REST API (D9).   |
-| B7      | Admin routes for repos and tokens, tested locally and deployed.                                    |
-| B8      | Forks get copies of their parent's LFS objects (SPEC D7).                                          |
-| R8      | Garbage collection design: mark and sweep, 14 day grace, `.trash/` for 30 days (SPEC D5).          |
-| B9      | Garbage collection built and deployed 2026-12-06 in report mode.                                   |
+| Section           | Outcome                                                                                            |
+| ----------------- | -------------------------------------------------------------------------------------------------- |
+| R0                | A plain Artifacts repo works with stock git, and tokens work as Bearer or Basic auth.              |
+| R1                | Artifacts has no LFS server, so `info/lfs/objects/batch` answers 404.                              |
+| R3                | A Void route passes Git smart HTTP through to Artifacts unchanged, locally and deployed (SPEC D1). |
+| R4                | git-lfs works with presigned R2 URLs signed by `aws4fetch`.                                        |
+| R5                | Auth option A: forward the caller's Artifacts token and check it against Artifacts (SPEC D2).      |
+| R2                | Artifacts limits: 32 MiB per object and 64 MiB per push.                                           |
+| R6                | New repos get a seeded `.gitattributes` from an operator script (SPEC D4).                         |
+| G1                | GO for Phase 2, for small teams with operator-managed repos.                                       |
+| B1, B2            | R2 enforces the signed checksum; the LFS handler and the integration test pass.                    |
+| B5                | hoard's access checks produce no Artifacts usage events, so no cache is needed (SPEC D8).          |
+| B6                | Expired tokens get 401, so git asks for a new token.                                               |
+| R7                | The Artifacts binding works locally, but Void cannot deploy it, so hoard uses the REST API (D9).   |
+| B7                | Admin routes for repos and tokens, tested locally and deployed.                                    |
+| B8                | Forks get copies of their parent's LFS objects (SPEC D7).                                          |
+| R8                | Garbage collection design: mark and sweep, 14 day grace, `.trash/` for 30 days (SPEC D5).          |
+| B9                | Garbage collection built and deployed 2026-12-06 in report mode.                                   |
+| Template optional | Blank repos through `POST /admin/repos`; a global `core.hooksPath` stops git-lfs uploads.          |
 
 ## Throwaway resources
 
@@ -2100,3 +2101,30 @@ techstacks main).
 - Not yet seen: the scheduled run inside the container. The first one is Sunday
   2026-12-13 03:00 UTC, in report mode. There is no manual trigger on production
   without adding `CRON_SECRET` (Void's documented trigger), which was not done.
+
+## Optional template (2026-12-06)
+
+Evidence from `scripts/b2-integration.sh` run against `vp dev` on this machine (namespace
+`test`, which has a template), 63 of 63 checks passed. The script's throwaway repos were
+deleted by the script.
+
+- `POST /admin/repos` without `template`: 201, `created_from: "template"`.
+- `POST /admin/repos {"template": false}`: 201, `created_from: "blank"`. The blank repo
+  answers `git ls-remote` through hoard with no refs (an empty repo), and
+  `copy-from-parent` on it answers 409 (Artifacts gives it no `source`, as R7 found for
+  any repo that is not a fork).
+- `{"template": "no"}`: 400.
+- Not run live: the "template left out, namespace without a template" fallback (needs a
+  namespace without a template). It relies on the fork of a missing repo answering 404
+  `Repository not found` (FINDINGS B7) and is covered by unit tests.
+
+### git-lfs uploads nothing when core.hooksPath is set globally
+
+The first run failed every LFS check: pushes succeeded, but R2 held no object. A manual
+batch upload and presigned PUT through the same local hoard returned 200, so hoard was
+fine. The clone had no `pre-push` hook: the global `.gitconfig` sets `core.hooksPath` to
+the GitHub Access Broker's hooks folder, which replaces `.git/hooks`, so git-lfs's
+pre-push hook (which uploads the objects) never ran and git pushed only the pointers.
+With the script pointing `core.hooksPath` at a folder holding only
+`exec git lfs pre-push "$@"`, all checks passed. `scripts/b9-integration.sh` pushes LFS
+files the same way and likely needs the same fix before its next run on this machine.

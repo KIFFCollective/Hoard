@@ -10,7 +10,8 @@ Entries by period, for finding things quickly:
   management, admin routes and forks (B5 to B8, R7).
 - 2026-12-03 to 2026-12-05: Infisical secrets, the move to pnpm, the stack template, and
   the Void upgrades.
-- 2026-12-06: garbage collection and its deploy (B9).
+- 2026-12-06: garbage collection and its deploy (B9), and the optional template
+  (blank repos).
 
 - 2026-11-06: Project name is hoard (working title). Code uses plain names (SPEC 1.1).
 - 2026-11-06: Design is a Worker proxy in front of Artifacts that serves Git and LFS
@@ -391,3 +392,21 @@ Entries by period, for finding things quickly:
   need `void deploy --platform cloudflare --atomic` once; `pnpm run deploy` (staged) is
   still the default. No `CRON_SECRET` was added just to trigger the cron by hand; the first
   scheduled report comes on 2026-12-13.
+- 2026-12-06: The template is optional (operator decision). `POST /admin/repos` takes an
+  optional boolean `template`. Left out, hoard forks the namespace's `template` repo and,
+  when the fork answers 404, creates a blank repo instead; `true` keeps the 404 with a
+  hint; `false` always creates a blank repo. Blank repos are made with the same REST call
+  as `scripts/create-repo.sh` (`POST /repos {name, default_branch: "main"}`), whose own
+  24 hour token is ignored like the fork's; hoard mints the requested token as before.
+  The answer says `created_from: "template" | "blank"`. hoard tries the fork first
+  instead of looking the template up, so the usual case costs no extra call and there is
+  no gap between a lookup and the fork. A blank repo has no `source`, so
+  `copy-from-parent` answers the existing not-a-fork `409`. Flagged tradeoff: a blank repo
+  has no `.gitattributes`, so large files go into Git until the user adds one; the README
+  says so and points at `seed/gitattributes`. The 2026-11-08 entry still holds for repos
+  made from a template.
+- 2026-12-06: `scripts/b2-integration.sh` sets `core.hooksPath` to its own folder with only
+  git-lfs's pre-push hook. A global `core.hooksPath` (the GitHub Access Broker's on the
+  maintainer's machine) otherwise replaces `.git/hooks`, git-lfs uploads nothing, and every
+  LFS check fails (FINDINGS, "Optional template"). The script also reads `objects_trashed`,
+  the field B9 renamed.

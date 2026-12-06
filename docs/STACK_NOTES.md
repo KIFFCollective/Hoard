@@ -50,3 +50,10 @@ Format: `- YYYY-MM-DD: what happened, what fixed it, versions involved.`
   name". `check`, tests and `build` still pass, so only starting the dev server shows it.
   Fixed upstream in void#1040, not yet released. Hold Void at exactly `1.13.0`, which
   works (with Vite+ 1.9.0 and hono 4.13.23).
+- 2026-12-06: **A global `core.hooksPath` silently breaks Git LFS pushes.** The GitHub
+  Access Broker sets `core.hooksPath` in the global `.gitconfig`, which replaces every
+  repo's `.git/hooks`, including git-lfs's `pre-push` hook. `git push` then succeeds but
+  uploads no LFS objects, so the remote has pointers with no content. Any agent pushing
+  LFS files on such a machine needs a `pre-push` hook in that folder that also runs
+  `git lfs pre-push "$@"`, or a per-command `core.hooksPath` (hoard's
+  `scripts/b2-integration.sh` does the latter).

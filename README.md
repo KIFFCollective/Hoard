@@ -47,9 +47,10 @@ git commit -m "add the wheel"
 git push
 ```
 
-There is no `git lfs track` and no `.lfsconfig` in this flow. Each new repo is created
-with a `.gitattributes` that already lists common large file types, so git-lfs picks
-them up on `git add`. Users have one URL and one credential per repo.
+There is no `git lfs track` and no `.lfsconfig` in this flow. A repo created from the
+namespace's template starts with a `.gitattributes` that already lists common large
+file types, so git-lfs picks them up on `git add`. A blank repo has none (see "Create a
+repo"). Users have one URL and one credential per repo.
 
 The last tagged release is 0.1.0, the first build of the experiment. The `main` branch
 adds admin routes for repo management, fork support, expired-token handling and garbage
@@ -169,11 +170,11 @@ Namespace names are 2 to 63 characters. Namespace and repo names start with a le
 digit and may contain letters, digits, `.`, `_` and `-`. hoard limits repo names to 100
 characters. The name `template` is reserved (see below).
 
-### Once per namespace: create the template repo
+### Optional, once per namespace: create the template repo
 
-New repos are forks of a repo called `template` in the same namespace, which holds the
-seeded `.gitattributes`. Create it once per namespace with the script (it needs
-`ACCOUNT_ID` and `ARTIFACTS_API_TOKEN` in `.env`):
+When a namespace has a repo called `template`, new repos are forks of it and start with
+its seeded `.gitattributes`. Without one, new repos start blank. Create it once per
+namespace with the script (it needs `ACCOUNT_ID` and `ARTIFACTS_API_TOKEN` in `.env`):
 
 ```
 TOKEN_FILE=~/private/template.token NAMESPACE=<namespace> TTL=3600 \
@@ -193,20 +194,34 @@ curl -X POST -H "$ADMIN" -H "Content-Type: application/json" \
   -d '{"namespace":"<namespace>","name":"cheese","ttl":2592000}' "$HOARD/admin/repos"
 ```
 
-The answer (`201`) holds the hoard remote URL and a write token. The token is shown
+The answer (`201`) holds the hoard remote URL, a write token, and `created_from`, which
+says how the repo was made: `"template"` or `"blank"`. The token is shown
 only in this answer, never again, and hoard never logs it. Give the user the URL and
 the token over a safe channel. The token is their credential for both Git and LFS.
 
 ```
 { "namespace": "<namespace>", "name": "cheese",
   "remote": "https://hoard.<your-subdomain>.workers.dev/git/<namespace>/cheese.git",
+  "created_from": "template",
   "token": "art_v2_...?expires=...", "token_id": "...", "scope": "write",
   "expires_at": "..." }
 ```
 
 `ttl` is the token lifetime in seconds. It is optional. The default is 2,592,000
 (30 days), the minimum is 60 and the maximum is 31,536,000 (one year). An existing name
-gets `409`. A missing template gets `404` with a hint.
+gets `409`.
+
+`template` is optional and chooses how the repo starts:
+
+- left out: a fork of the namespace's `template` repo if it exists, otherwise blank;
+- `true`: a fork of the template. If the namespace has no template, the answer is `404`
+  with a hint, and nothing is created;
+- `false`: blank, even when a template exists.
+
+A blank repo is empty: no commits and no `.gitattributes`. Until the user adds one,
+git-lfs tracks nothing, so large files go into Git itself instead of R2. Tell the user
+to copy `seed/gitattributes` into the repo as `.gitattributes` and commit it before
+adding any large file (see "The seeded patterns").
 
 ### Mint, list and revoke tokens
 
@@ -259,8 +274,8 @@ curl -X POST -H "$ADMIN" -H "Content-Type: application/json" \
 
 hoard reads the parent from Artifacts and names it in the answer as `parent`. Check that
 it is the repo you expect: if the original parent was deleted and a new repo now has its
-name, hoard copies from the new repo. A repo that is not a fork, or that was created
-from the template, gets `409`. Running the copy again is safe. It copies the files again
+name, hoard copies from the new repo. A repo that is not a fork (a blank repo, for
+example), or that was created from the template, gets `409`. Running the copy again is safe. It copies the files again
 (one R2 write operation each) but changes nothing.
 
 ### Delete a repo
@@ -344,8 +359,11 @@ and the token would reach R2.
 
 ### Starting from an existing local repo
 
-A new hoard repo already has a first commit. If you started with
-`git init` and push to it, git answers `rejected (fetch first)`. Either:
+A blank repo (`"created_from": "blank"`) is empty, so you can add the hoard remote and
+push straight away; copy `seed/gitattributes` in as `.gitattributes` and commit it
+before your first commit with large files. A repo created from the template already
+has a first commit. If you started with `git init` and push to it, git answers
+`rejected (fetch first)`. Either:
 
 - copy `seed/gitattributes` into your project as `.gitattributes` before your first
   commit, add the hoard remote, then run `git pull --allow-unrelated-histories` once

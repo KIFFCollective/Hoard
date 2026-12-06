@@ -3,6 +3,7 @@
 # Manual only, never run in CI. Creates its own repo and mints its own short-lived tokens
 # through hoard's admin routes (B7), so it does not use ARTIFACTS_TOKEN from .env. Forks it
 # twice (B8): through hoard, and with the Artifacts REST API using ARTIFACTS_API_TOKEN.
+# Also creates a blank repo (`"template": false`) and checks it has no parent.
 # Deletes the repos and their R2 objects through the admin route at the end unless KEEP=1.
 #
 #   PROXY=https://hoard.<subdomain>.workers.dev bash scripts/b2-integration.sh
@@ -38,6 +39,16 @@ export GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never
 printf '#!/bin/sh\nexit 1\n' >"$WORK/no-askpass"
 chmod +x "$WORK/no-askpass"
 export GIT_ASKPASS="$WORK/no-askpass" SSH_ASKPASS="$WORK/no-askpass"
+# A global core.hooksPath (on the maintainer's machine, the GitHub Access Broker's hooks)
+# replaces .git/hooks, so git-lfs's pre-push hook never runs and pushes upload nothing to
+# R2. Point every git in this script at a hooks folder holding only the standard LFS
+# pre-push hook, as a user's clone would have.
+mkdir -p "$WORK/hooks"
+printf '#!/bin/sh
+exec git lfs pre-push "$@"
+' >"$WORK/hooks/pre-push"
+chmod +x "$WORK/hooks/pre-push"
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$WORK/hooks"
 
 pass=0
 fail=0
@@ -48,6 +59,9 @@ REPO_DELETED=0
 FORK="$REPO-fork"
 OTHER_FORK="$REPO-rest"
 FORKS_DELETED=0
+# A blank repo, created with "template": false (no template, no seeded .gitattributes).
+BLANK="$REPO-blank"
+BLANK_DELETED=0
 
 redact() {
   sed -E -e "s/$ACCOUNT_ID/<account>/g" \
@@ -71,6 +85,13 @@ cleanup() {
   if [ "${KEEP:-0}" = "1" ]; then
     say "KEEP=1: leaving $NAMESPACE/$REPO and its R2 objects in place"
   else
+    if [ "$BLANK_DELETED" != "1" ]; then
+      if [ "$(admin DELETE "/admin/repos/$NAMESPACE/$BLANK")" = "200" ]; then
+        say "-- cleanup: deleted blank repo $NAMESPACE/$BLANK"
+      else
+        say "-- cleanup: delete FAILED; remove $NAMESPACE/$BLANK by hand"
+      fi
+    fi
     if [ "$FORKS_DELETED" != "1" ]; then
       # The run stopped before step 12. Deleting a repo that was never made is harmless.
       for repo in "$FORK" "$OTHER_FORK"; do
@@ -165,12 +186,35 @@ check $? "the reserved template name: 400 (got $r)"
 
 say "-- setup: create $REPO from the template through POST /admin/repos"
 r="$(admin POST /admin/repos "{\"namespace\":\"$NAMESPACE\",\"name\":\"$REPO\",\"ttl\":3600}")"
-[ "$r" = "201" ] && [ "$(admin_field remote)" = "$REMOTE" ] && [ "$(admin_field scope)" = "write" ]
-check $? "repo created: 201, hoard remote, write token (got $r)"
+[ "$r" = "201" ] && [ "$(admin_field remote)" = "$REMOTE" ] && [ "$(admin_field scope)" = "write" ] &&
+  [ "$(admin_field created_from)" = "template" ]
+check $? "repo created: 201, hoard remote, write token, created_from template (got $r)"
 WRITE_TOKEN="$(admin_field token)"
 r="$(admin POST /admin/repos "{\"namespace\":\"$NAMESPACE\",\"name\":\"$REPO\"}")"
 [ "$r" = "409" ]
 check $? "creating it again: 409 (got $r)"
+
+say "-- setup: a blank repo with \"template\": false"
+r="$(admin POST /admin/repos "{\"namespace\":\"$NAMESPACE\",\"name\":\"$BLANK\",\"ttl\":600,\"template\":false}")"
+[ "$r" = "201" ] && [ "$(admin_field created_from)" = "blank" ] &&
+  [ "$(admin_field remote)" = "$PROXY/git/$NAMESPACE/$BLANK.git" ]
+check $? "blank repo created: 201, created_from blank (got $r)"
+BLANK_TOKEN="$(admin_field token)"
+r="$(admin POST /admin/repos "{\"namespace\":\"$NAMESPACE\",\"name\":\"$BLANK-x\",\"template\":\"no\"}")"
+[ "$r" = "400" ]
+check $? "a template value that is not true or false: 400 (got $r)"
+r="$(admin POST "/admin/repos/$NAMESPACE/$BLANK/copy-from-parent")"
+[ "$r" = "409" ]
+check $? "copy-from-parent on a blank repo (not a fork): 409 (got $r)"
+credentials_for "$BLANK_TOKEN" blank
+g_as blank ls-remote "$PROXY/git/$NAMESPACE/$BLANK.git" >"$WORK/blank.refs" 2>/dev/null &&
+  [ ! -s "$WORK/blank.refs" ]
+check $? "the blank repo answers git ls-remote through hoard with no refs"
+r="$(admin DELETE "/admin/repos/$NAMESPACE/$BLANK")"
+[ "$r" = "200" ]
+check $? "blank repo deleted through the admin route (got $r)"
+[ "$r" = "200" ] && BLANK_DELETED=1
+
 READ_TOKEN="$(mint read 900)"
 [ -n "$READ_TOKEN" ]
 check $? "read token minted through the admin route (15 minutes)"
@@ -433,10 +477,10 @@ check $? "copy-from-parent with a bad cursor: 400 (got $r)"
 
 say "-- 11: delete the repo through the admin route (B7)"
 r="$(admin DELETE "/admin/repos/$NAMESPACE/$REPO")"
-DELETED_COUNT="$(admin_field objects_deleted)"
+DELETED_COUNT="$(admin_field objects_trashed)"
 [ "$r" = "200" ] && [ "$(admin_field more_objects_remaining)" = "false" ] &&
   [ "${DELETED_COUNT:-0}" -ge "${#STORED_OIDS[@]}" ]
-check $? "DELETE /admin/repos/...: 200, ${DELETED_COUNT:-?} R2 objects deleted (got $r)"
+check $? "DELETE /admin/repos/...: 200, ${DELETED_COUNT:-?} R2 objects moved to the trash (got $r)"
 [ "$r" = "200" ] && REPO_DELETED=1
 left=0
 for oid in "${STORED_OIDS[@]}"; do
@@ -454,7 +498,7 @@ done
 [ "$r" != "200" ]
 check $? "Artifacts stops serving the repo within 30 seconds (info/refs: $r)"
 r="$(admin DELETE "/admin/repos/$NAMESPACE/$REPO")"
-[ "$r" = "200" ] && [ "$(admin_field objects_deleted)" = "0" ]
+[ "$r" = "200" ] && [ "$(admin_field objects_trashed)" = "0" ]
 check $? "deleting it again is harmless: 200, 0 objects (got $r)"
 
 say "-- 12: forks keep their LFS files after the parent is deleted (B8), then go too"
