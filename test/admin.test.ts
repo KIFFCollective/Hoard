@@ -14,6 +14,7 @@ import {
   parseParentSource,
   parseScope,
   parseStartAfter,
+  parseTemplateChoice,
   parseTtl,
   TEMPLATE_REPO,
   trashRepoObjects,
@@ -115,6 +116,14 @@ describe("input checks", () => {
     for (const bad of [59, 31_536_001, 1.5, "3600", null, -1]) expect(parseTtl(bad)).toBeNull();
   });
 
+  test("parseTemplateChoice: true, false or missing", () => {
+    expect(parseTemplateChoice(undefined)).toBe("auto");
+    expect(parseTemplateChoice(true)).toBe("template");
+    expect(parseTemplateChoice(false)).toBe("blank");
+    expect(parseTemplateChoice("true")).toBeNull();
+    expect(parseTemplateChoice(null)).toBeNull();
+  });
+
   test("parseScope", () => {
     expect(parseScope("read")).toBe("read");
     expect(parseScope("write")).toBe("write");
@@ -167,7 +176,7 @@ describe("admin authentication", () => {
 });
 
 describe("POST /admin/repos", () => {
-  test("forks the template, mints a write token, returns the hoard remote", async () => {
+  test("without a choice, forks the template when it exists and mints a write token", async () => {
     const calls = stubFetch((method, url) => {
       if (url === `${apiBase}/repos/${TEMPLATE_REPO}/fork`) return ok({ token: "ignored" }, 201);
       if (url === `${apiBase}/tokens`) return ok(minted, 201);
@@ -182,6 +191,7 @@ describe("POST /admin/repos", () => {
       namespace: "team",
       name: "cheese",
       remote: "https://hoard.example.workers.dev/git/team/cheese.git",
+      created_from: "template",
       token: minted.plaintext,
       token_id: minted.id,
       scope: "write",
@@ -212,6 +222,7 @@ describe("POST /admin/repos", () => {
       { namespace: "team", name: TEMPLATE_REPO },
       { namespace: "team", name: "bad/name" },
       { namespace: "team", name: "cheese", ttl: 30 },
+      { namespace: "team", name: "cheese", template: "yes" },
       ["not", "an", "object"],
     ];
     for (const body of cases) {
@@ -221,14 +232,82 @@ describe("POST /admin/repos", () => {
     expect(calls).toHaveLength(0);
   });
 
-  test("a missing template gets a 404 that says how to fix it", async () => {
-    stubFetch(() => fail(404, "Repository not found"));
+  test("without a choice and without a template, creates a blank repo", async () => {
+    const calls = stubFetch((method, url) => {
+      if (url === `${apiBase}/repos/${TEMPLATE_REPO}/fork`)
+        return fail(404, "Repository not found");
+      if (url === `${apiBase}/repos`) return ok({ name: "cheese" }, 201);
+      if (url === `${apiBase}/tokens`) return ok(minted, 201);
+      return fail(500, `unexpected ${method} ${url}`);
+    });
     const response = await handleCreateRepo(
       adminRequest("POST", "/admin/repos", { namespace: "team", name: "cheese" }),
       settings,
     );
+    expect(response.status).toBe(201);
+    expect(((await response.json()) as { created_from: string }).created_from).toBe("blank");
+    expect(calls.map((call) => [call.url, call.body])).toEqual([
+      [`${apiBase}/repos/${TEMPLATE_REPO}/fork`, { name: "cheese" }],
+      [`${apiBase}/repos`, { name: "cheese", default_branch: "main" }],
+      [`${apiBase}/tokens`, { repo: "cheese", scope: "write", ttl: DEFAULT_TOKEN_TTL }],
+    ]);
+  });
+
+  test("template: true forks the template", async () => {
+    const calls = stubFetch((method, url) => {
+      if (url === `${apiBase}/repos/${TEMPLATE_REPO}/fork`) return ok({}, 201);
+      if (url === `${apiBase}/tokens`) return ok(minted, 201);
+      return fail(500, `unexpected ${method} ${url}`);
+    });
+    const response = await handleCreateRepo(
+      adminRequest("POST", "/admin/repos", { namespace: "team", name: "cheese", template: true }),
+      settings,
+    );
+    expect(response.status).toBe(201);
+    expect(((await response.json()) as { created_from: string }).created_from).toBe("template");
+    expect(calls).toHaveLength(2);
+  });
+
+  test("template: true without a template gets a 404 that says how to fix it", async () => {
+    const calls = stubFetch(() => fail(404, "Repository not found"));
+    const response = await handleCreateRepo(
+      adminRequest("POST", "/admin/repos", { namespace: "team", name: "cheese", template: true }),
+      settings,
+    );
     expect(response.status).toBe(404);
-    expect(((await response.json()) as { error: string }).error).toContain("team/template");
+    const error = ((await response.json()) as { error: string }).error;
+    expect(error).toContain("team/template");
+    expect(error).toContain('"template": false');
+    // Only the fork was tried: no blank repo, no token.
+    expect(calls).toHaveLength(1);
+  });
+
+  test("template: false creates a blank repo without touching the template", async () => {
+    const calls = stubFetch((method, url) => {
+      if (url === `${apiBase}/repos`) return ok({ name: "cheese" }, 201);
+      if (url === `${apiBase}/tokens`) return ok(minted, 201);
+      return fail(500, `unexpected ${method} ${url}`);
+    });
+    const response = await handleCreateRepo(
+      adminRequest("POST", "/admin/repos", { namespace: "team", name: "cheese", template: false }),
+      settings,
+    );
+    expect(response.status).toBe(201);
+    expect(((await response.json()) as { created_from: string }).created_from).toBe("blank");
+    expect(calls.map((call) => call.url)).toEqual([`${apiBase}/repos`, `${apiBase}/tokens`]);
+  });
+
+  test("a blank repo whose name is taken gets Artifacts' 409", async () => {
+    stubFetch((_method, url) =>
+      url.endsWith("/fork")
+        ? fail(404, "Repository not found")
+        : fail(409, "repo already exists: cheese"),
+    );
+    const response = await handleCreateRepo(
+      adminRequest("POST", "/admin/repos", { namespace: "team", name: "cheese" }),
+      settings,
+    );
+    expect(response.status).toBe(409);
   });
 
   test("an existing repo gets Artifacts' 409", async () => {
@@ -628,7 +707,7 @@ describe("POST /admin/repos/:namespace/:name/copy-from-parent", () => {
     expect(response.status).toBe(200);
   });
 
-  test("a repo that is not a fork gets 409 and nothing is copied", async () => {
+  test("a repo that is not a fork (such as a blank repo) gets 409 and nothing is copied", async () => {
     const calls = stubFetch(() => ok({ name: "brie", source: null }));
     const response = await handleCopyFromParent(
       adminRequest("POST", "/admin/repos/team/brie/copy-from-parent", {}),

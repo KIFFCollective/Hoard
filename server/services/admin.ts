@@ -11,6 +11,7 @@
 import { checkAdminAuth } from "./admin-auth.ts";
 import {
   ArtifactsApiError,
+  createRepo,
   deleteRepo,
   forkRepo,
   getRepo,
@@ -40,10 +41,11 @@ export interface AdminSettings {
   r2: R2Settings;
 }
 
-// Every namespace has one template repo with this name, holding the seeded
-// .gitattributes. New repos are forks of it. The operator creates it once per namespace
-// with scripts/create-repo.sh (README, "Admin routes"). The name is reserved: the admin
-// routes refuse to create or delete a repo called this.
+// A namespace may have one template repo with this name, holding the seeded
+// .gitattributes. New repos are forks of it when it exists; otherwise they start blank
+// (DECISIONS 2026-12-06, optional template). The operator creates it with
+// scripts/create-repo.sh (README, "Admin routes"). The name is reserved: the admin routes
+// refuse to create or delete a repo called this.
 export const TEMPLATE_REPO = "template";
 
 // Lifetime of a minted token when the request does not say: 30 days, the same default as
@@ -151,6 +153,18 @@ export function parseScope(value: unknown): Scope | null {
   return value === "read" || value === "write" ? value : null;
 }
 
+// The optional `template` field of POST /admin/repos: true (fork the template), false
+// (create a blank repo), or missing ("auto": the template if the namespace has one).
+// Returns null for any other value.
+export type TemplateChoice = "template" | "blank" | "auto";
+
+export function parseTemplateChoice(value: unknown): TemplateChoice | null {
+  if (value === undefined) return "auto";
+  if (value === true) return "template";
+  if (value === false) return "blank";
+  return null;
+}
+
 const TTL_ERROR = `ttl must be a whole number of seconds from ${MIN_TOKEN_TTL} to ${MAX_TOKEN_TTL}`;
 
 // Reads a JSON object body, or returns null when the body is not one.
@@ -183,9 +197,11 @@ export function hoardRemote(requestUrl: string, namespace: string, name: string)
 
 // --- handlers --------------------------------------------------------------------------
 
-// POST /admin/repos  { namespace, name, ttl? }
-// Forks the namespace's template repo into a new repo, mints a write token for it, and
-// returns the hoard remote URL and the token.
+// POST /admin/repos  { namespace, name, ttl?, template? }
+// Creates a repo, mints a write token for it, and returns the hoard remote URL, the token,
+// and `created_from` ("template" or "blank"). With `template: true` the repo is a fork of
+// the namespace's template repo; with `template: false` it is blank. Without the field,
+// hoard forks the template when it exists and creates a blank repo otherwise.
 export function handleCreateRepo(request: Request, settings: AdminSettings): Promise<Response> {
   return runAdminAction(request, settings, "create repo", async () => {
     const body = await readJsonObject(request);
@@ -195,21 +211,18 @@ export function handleCreateRepo(request: Request, settings: AdminSettings): Pro
     if (nameError !== null) return errorResponse(400, nameError);
     const ttl = parseTtl(body.ttl);
     if (ttl === null) return errorResponse(400, TTL_ERROR);
+    const choice = parseTemplateChoice(body.template);
+    if (choice === null) return errorResponse(400, "template must be true or false");
     const ns = namespace as string;
     const repo = name as string;
 
-    try {
-      await forkRepo(settings.api, ns, TEMPLATE_REPO, repo);
-    } catch (error) {
-      // Artifacts' 404 here means the template (or the namespace) is missing, which the
-      // operator fixes by creating it, so say that instead of "Repository not found".
-      if (error instanceof ArtifactsApiError && error.status === 404) {
-        return errorResponse(
-          404,
-          `template repo ${ns}/${TEMPLATE_REPO} not found; create it first (README, "Admin routes")`,
-        );
-      }
-      throw error;
+    const createdFrom = await createFromTemplateOrBlank(settings.api, ns, repo, choice);
+    if (createdFrom === "template missing") {
+      return errorResponse(
+        404,
+        `template repo ${ns}/${TEMPLATE_REPO} not found; create it first, ` +
+          `or send "template": false for a blank repo (README, "Admin routes")`,
+      );
     }
 
     let minted: MintedToken;
@@ -229,9 +242,38 @@ export function handleCreateRepo(request: Request, settings: AdminSettings): Pro
       namespace: ns,
       name: repo,
       remote: hoardRemote(request.url, ns, repo),
+      created_from: createdFrom,
       ...describeMintedToken(minted),
     });
   });
+}
+
+// Creates the repo as the choice says and reports how it was made, or "template missing"
+// when the template was asked for explicitly and does not exist.
+//
+// For "auto" hoard tries the fork first and falls back to a blank repo on Artifacts' 404
+// ("Repository not found", FINDINGS B7), instead of looking the template up first: one
+// call fewer in the usual case, and no gap between the lookup and the fork in which the
+// template could disappear.
+async function createFromTemplateOrBlank(
+  api: ArtifactsApiSettings,
+  namespace: string,
+  name: string,
+  choice: TemplateChoice,
+): Promise<"template" | "blank" | "template missing"> {
+  if (choice === "blank") {
+    await createRepo(api, namespace, name);
+    return "blank";
+  }
+  try {
+    await forkRepo(api, namespace, TEMPLATE_REPO, name);
+    return "template";
+  } catch (error) {
+    if (!(error instanceof ArtifactsApiError && error.status === 404)) throw error;
+  }
+  if (choice === "template") return "template missing";
+  await createRepo(api, namespace, name);
+  return "blank";
 }
 
 // POST /admin/repos/:namespace/:name/tokens  { scope, ttl? }
@@ -574,8 +616,9 @@ export function handleCopyFromParent(
     if (parent === null) {
       return errorResponse(409, `${namespace}/${name} is not a fork of a repo in ${namespace}`);
     }
-    // Every repo made by POST /admin/repos is a fork of the template, so its source names
-    // the template (FINDINGS B8). That is how a repo is created, not a fork to copy into.
+    // A repo made by POST /admin/repos from the template is a fork of it, so its source
+    // names the template (FINDINGS B8). That is how a repo is created, not a fork to copy
+    // into. A blank repo has no source and got the 409 above.
     if (parent === TEMPLATE_REPO) {
       return errorResponse(
         409,

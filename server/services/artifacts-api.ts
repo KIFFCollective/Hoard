@@ -1,6 +1,6 @@
 // A small client for the Artifacts REST API, used by the admin routes (SPEC D9). It covers
-// only what hoard needs: read a repo's parent, fork a repo, delete a repo, and mint, list
-// and revoke tokens.
+// only what hoard needs: read a repo's parent, create or fork a repo, delete a repo, and
+// mint, list and revoke tokens.
 // Status codes and response shapes were checked live in B7 (FINDINGS B7,
 // scripts/b7-rest-probe.ts).
 //
@@ -103,6 +103,17 @@ export async function getRepo(
     name: typeof repo.name === "string" ? repo.name : name,
     source: typeof repo.source === "string" ? repo.source : null,
   };
+}
+
+// Creates an empty repo with default branch `main`, the same call scripts/create-repo.sh
+// makes (FINDINGS B7: 201, or 409 when the name is taken). Like a fork, the response
+// carries a 24 hour write token that is ignored and simply expires.
+export async function createRepo(
+  settings: ArtifactsApiSettings,
+  namespace: string,
+  name: string,
+): Promise<void> {
+  await callApi(settings, "POST", namespace, "/repos", { name, default_branch: "main" });
 }
 
 // Forks `source` into a new repo `name` in the same namespace (forks cannot cross
