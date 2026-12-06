@@ -2,6 +2,7 @@
 
 import { env } from "void/env";
 import type { AdminSettings } from "./services/admin.ts";
+import type { GcSettings } from "./services/gc.ts";
 import type { LfsSettings } from "./services/lfs.ts";
 
 export function lfsSettings(): LfsSettings {
@@ -19,6 +20,14 @@ export function lfsSettings(): LfsSettings {
 export function adminSettings(): AdminSettings {
   return {
     adminToken: env.ADMIN_TOKEN,
+    api: { accountId: env.ACCOUNT_ID, apiToken: env.ARTIFACTS_API_TOKEN },
+    r2: lfsSettings().r2,
+  };
+}
+
+export function gcSettings(): GcSettings {
+  return {
+    gcToken: env.GC_TOKEN,
     api: { accountId: env.ACCOUNT_ID, apiToken: env.ARTIFACTS_API_TOKEN },
     r2: lfsSettings().r2,
   };

@@ -5,30 +5,39 @@ person (accounts, money, decisions).
 
 ## Open now
 
-B5, B6, R7, B7 (admin routes, deployed 2026-11-08) and B8 (fork support) are done and
-deployed. On 2026-12-03 the pnpm and Void 1.12.2 changes were deployed and the
-integration test passed 58 of 58 locally and against production (FINDINGS B8). R8
-(garbage collection design) is written (FINDINGS R8). Next in `docs/roadmap/v2.md` is
-B9, which waits for the decision below. Ask before deploys and new resources.
+B5, B6, R7, B7 (admin routes), B8 (fork support) are done and deployed. R8 (design) is
+merged and B9 (garbage collection) is built and in review, **not deployed**. Next in
+`docs/roadmap/v2.md` is P1 (plan only). Ask before deploys and new resources.
 
-- **\[Operator\] Answer the R8 runner questions** (FINDINGS R8, questions 7 to 11).
-  The review of PR #3 settled the rest: all refs and reachable history, the batch
-  change, 30 day trash, `GC_TOKEN`, trash on repo delete, and no GitHub Actions. The
-  recommended runner is a Void cron job that starts a Cloudflare Sandbox (container)
-  with git and git-lfs. Open: starting Docker once to build and push the image, letting
-  the container reach the internet, how sweeping is switched on, the Containers plan
-  and deploy token permissions, and the schedule. B9 can start the parts that do not
-  depend on these (batch change, sweep service, GC routes, trash on delete).
-- **[Agent] In B9, probe whether R2 honors a conditional `DeleteObject`**
-  (`If-Unmodified-Since` or `If-Match`) with a throwaway `lfsx-test-` object. If it does,
-  use it to close the HEAD-then-move window (FINDINGS R8, race 3).
-- **\[Operator\] Before B9's first real sweep, add the R2 lifecycle rule** for the
-  `.trash/` prefix (30 days unless decided otherwise) on the LFS bucket. It is a bucket
-  setting, so an agent proposes the exact command and the maintainer runs or approves it.
-- **[Agent] In B9, confirm the Void Sandbox path before building on it**: that `void
-  deploy` with a registry image reference needs no Docker, that `void dev` still runs
-  without Docker, and whether Void exposes outbound intercepts (FINDINGS R8, questions 7
-  and 8). Ask before any deploy or new Cloudflare resource.
+B9 deploy checklist (everything below changes the cloud, so each step needs the
+maintainer's go-ahead; README, "Garbage collection", has the commands):
+
+- **[Operator] Confirm Workers Paid and the deploy credential** has Containers: Edit and
+  Cloudchamber: Edit. The wrangler OAuth login has both scopes (FINDINGS B9); the
+  credential `pnpm run deploy` uses was not checked.
+- **[Operator] Generate and adopt `GC_TOKEN`** (`pnpm run secrets gen GC_TOKEN`; the
+  newsecret skill). The Worker will not start without it (it is required in `env.ts`).
+  Optionally `GC_MODE`; it defaults to `report`.
+- **[Operator] Add the R2 lifecycle rule** for `.trash/` (30 days) on the LFS bucket,
+  before the first real sweep: `wrangler r2 bucket lifecycle add <bucket> trash-expiry
+  ".trash/" --expire-days 30`, then `lifecycle list` to confirm the prefix.
+- **[Operator] Approve the deploy.** It creates the cron trigger and the sandbox container
+  (image `hoard-gc:b9` is already pushed; `void.config.ts` pins its digest). First check
+  that `void deploy` really needs no Docker (not tested, FINDINGS B9).
+- **[Agent] After the deploy**: run `scripts/gc.ts` (dry run) against production, then
+  read the first weekly run's `gc-candidate` lines in the logs. Only then does the
+  operator set `GC_MODE=sweep`. Measure the container start time and one full run
+  against the 15 minute cron limit; if repos do not fit, add the per-repo "last run"
+  marker under `.gc/` (FINDINGS R8). Note the dashboard cost of the first runs.
+- **[Agent] Rerun `scripts/b9-integration.sh`** against production after the deploy
+  (`PROXY=<url> bash scripts/b9-integration.sh`; `.env` needs `GC_TOKEN` and
+  `ADMIN_TOKEN` equal to the deployed values).
+- **[Agent] Revisit the dev workaround** in `void.config.ts` (sandbox and `crons/` hidden
+  from `vp dev`) when Void or the Cloudflare Vite plugin can skip containers in dev, or
+  honors `dev.enable_containers`.
+- **[Agent] Rebuild and re-pin the sandbox image** when Void's sandbox SDK version
+  changes (the `sandbox-shim` tag in `sandbox/Dockerfile`).
+- **[Agent] Optionally pin the sandbox base image by digest** (it is by tag today).
 
 - Note: `scripts/b2-integration.sh` loads `ADMIN_TOKEN` from `.env`, so `.env` must
   hold the same value as the hoard under test (local and production now match).

@@ -113,7 +113,7 @@ File contents never pass through the Worker.
    pnpm exec void connect --platform cloudflare
    ```
 
-3. Set the six Worker secrets. Each command asks for the value with hidden input.
+3. Set the seven Worker secrets. Each command asks for the value with hidden input.
 
    ```
    pnpm exec void secret put ACCOUNT_ID            # your Cloudflare account ID
@@ -122,9 +122,11 @@ File contents never pass through the Worker.
    pnpm exec void secret put R2_SECRET_ACCESS_KEY  # R2 API token: secret access key
    pnpm exec void secret put ARTIFACTS_API_TOKEN   # Cloudflare API token, Artifacts Edit only
    pnpm exec void secret put ADMIN_TOKEN           # admin route secret, at least 32 characters
+   pnpm exec void secret put GC_TOKEN              # garbage collection route secret, at least 32 characters
    ```
 
-   Generate `ADMIN_TOKEN` with `openssl rand -hex 32` and keep it somewhere private.
+   Generate `ADMIN_TOKEN` and `GC_TOKEN` with `openssl rand -hex 32` (two different values)
+   and keep them somewhere private.
    Anyone holding it can create and delete every repo. The admin routes stay disabled
    (`503`) while it is missing or shorter than 32 characters.
 
@@ -260,12 +262,15 @@ from the template, gets `409`. Running the copy again is safe. It copies the fil
 curl -X DELETE -H "$ADMIN" "$HOARD/admin/repos/<namespace>/cheese"
 ```
 
-This deletes the Artifacts repo, then every LFS file under the repo's R2 prefix. It
-cannot be undone. The answer counts the deleted objects. One call deletes at most
-5,000 objects; if `more_objects_remaining` is `true`, run the same command again.
-Repeating it is always safe. Git access ends a few seconds after the call. If anyone
-might still have been pushing, run it once more a minute later to remove any LFS files
-uploaded in those seconds.
+This deletes the Artifacts repo, then moves every LFS file under the repo's R2 prefix to
+`.trash/<namespace>/<repo>/` in the same bucket. An R2 lifecycle rule removes trash after
+30 days (see "Garbage collection"), so until then an accidental delete can be undone on
+the LFS side (the Git history is gone for good). The answer counts the moved objects
+(`objects_trashed`). One call moves at most 2,000 objects; if `more_objects_remaining` is
+`true`, run the same command again. Repeating it is always safe. Git access ends a few
+seconds after the call. If anyone might still have been pushing, run it once more a
+minute later to move any LFS files uploaded in those seconds (the weekly garbage
+collection also finds them).
 
 ### Without the admin routes
 
@@ -354,6 +359,98 @@ git reports `403` instead, and you have to remove it yourself (for example
 `printf 'protocol=https\nhost=<hoard-host>\n\n' | git credential reject`) before git
 asks for a new one.
 
+## Garbage collection
+
+LFS has no server-side delete, so hoard collects the garbage itself. An LFS file is
+garbage when no ref (branch or tag) of its repo reaches it, in any commit of the history
+that the refs still reach, and it was written more than 14 days ago. That covers files of
+a deleted branch, of rewritten history, and uploads whose push never arrived. Old versions
+of a file that is still in reachable history are never garbage.
+
+How it works:
+
+- The **mark** step lists the oids a repo still references: it clones the repo as a mirror
+  and runs `git lfs ls-files --all` (`scripts/gc-mark.sh`).
+- The **sweep** step (in the Worker) lists the repo's R2 objects and **moves** the
+  unreferenced ones older than 14 days to `.trash/<namespace>/<repo>/<oid>`. It checks the
+  age again just before each move, copies before it deletes, and logs every move. Nothing
+  is deleted outright: an R2 lifecycle rule on the `.trash/` prefix removes trash after 30
+  days.
+- Prefixes of repos that no longer exist (uploads that landed just after a repo delete)
+  are found and swept the same way, with no references.
+- The upload batch uploads a file again if the stored copy is 13 days old or older. That
+  resets its age, so a file a new push relies on can never be swept before the push lands.
+
+**Dry run first.** Every mode defaults to a report that moves nothing.
+
+### The weekly run
+
+`crons/gc.ts` runs Sundays at 03:00 UTC. It starts a Cloudflare Sandbox (a container
+built from `sandbox/Dockerfile`, with git and git-lfs) for the mark step, one repo at a
+time, with a read token that lives 10 minutes and is passed in the environment only. A
+repo whose mark step fails is never swept. `GC_MODE` decides what the run does with the
+garbage: `report` (the default) writes one `gc-candidate` log line per file it would
+move, `sweep` moves them. To turn sweeping on, set `GC_MODE` to `sweep` (a Worker
+variable or secret: `pnpm exec void secret put GC_MODE`) and deploy, after reading a
+report in `void project logs`.
+
+Setting it up (once, by the operator; none of it happens by itself):
+
+1. Containers need the Workers Paid plan and a deploy credential with Containers: Edit and
+   Cloudchamber: Edit.
+2. Build and push the image (needs Docker once per change):
+   `docker build -f sandbox/Dockerfile -t hoard-gc:<tag> .` then
+   `wrangler containers push hoard-gc:<tag>`. Put the digest it prints into
+   `sandbox.image` in `void.config.ts`
+   (`registry.cloudflare.com/<account>/hoard-gc@sha256:<digest>`). A normal
+   `pnpm run deploy` then builds nothing.
+3. Add the lifecycle rule **before the first real sweep**, and check the prefix is exactly
+   `.trash/` (a rule with no prefix would expire every LFS file):
+
+   ```
+   wrangler r2 bucket lifecycle add <bucket> trash-expiry ".trash/" --expire-days 30
+   wrangler r2 bucket lifecycle list <bucket>
+   ```
+
+4. Set `GC_TOKEN` (`pnpm run secrets gen GC_TOKEN` for the maintainer's copy), deploy, and
+   read the first report in the logs.
+
+`pnpm run dev` leaves the container out (Cloudflare's dev server cannot run containers on
+Windows). Schedules do not fire in dev; the cron's logic is covered by unit tests.
+
+### Running it by hand
+
+`scripts/gc.ts` does the same from an operator's machine (needs git, git-lfs and bash, and
+`GC_TOKEN`, `ADMIN_TOKEN` and `ACCOUNT_ID` in `.env`):
+
+```
+PROXY=$HOARD node --env-file=.env scripts/gc.ts                       # dry run, every repo
+PROXY=$HOARD node --env-file=.env scripts/gc.ts --repo team/cheese    # dry run, one repo
+PROXY=$HOARD node --env-file=.env scripts/gc.ts --repo team/cheese --sweep
+PROXY=$HOARD node --env-file=.env scripts/gc.ts --repo team/cheese --restore <oid> <oid>
+```
+
+### Routes (`Authorization: Bearer <GC_TOKEN>`)
+
+`GC_TOKEN` opens only these routes, and `ADMIN_TOKEN` does not open them.
+
+| Route                                | What it does                                                                                                 |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `GET /gc/repos`                      | Repos with objects in R2, and whether Artifacts still has each one (`exists: false` is an orphan prefix).    |
+| `GET /gc/repos/<ns>/<name>/objects`  | A page of the repo's objects with size and last-modified time (`start_after` is an oid cursor).              |
+| `POST /gc/repos/<ns>/<name>/report`  | Body `{"referenced": [oids]}`. Lists what a sweep would move. Changes nothing.                               |
+| `POST /gc/repos/<ns>/<name>/sweep`   | Same body. Moves the garbage to `.trash/`. At most 1,000 per call; repeat while `more_candidates_remaining`. |
+| `POST /gc/repos/<ns>/<name>/restore` | Body `{"oids": [oids]}`. Copies files back from `.trash/`. A restored file counts as new for 14 days.        |
+
+`referenced` must always be present, even when empty; a missing list is refused. A
+shorter grace (`grace_seconds`) is only accepted together with `"allow_short_grace":
+true`, for tests.
+
+### Restoring
+
+Within 30 days of a move, `restore` brings a file back (or `git lfs push --all origin`
+from any clone that has the file uploads it again).
+
 ## Errors you may see
 
 | Message                                                                                                                   | Meaning                                                                                     | What to do                                                                                                               |
@@ -378,9 +475,9 @@ asks for a new one.
   until an operator runs `copy-from-parent` (see "Admin routes"); until then its LFS
   downloads fail. hoard never reads a parent's files on behalf of a fork.
 - No LFS file locking. `git lfs lock` is not supported.
-- LFS files are only deleted from R2 when their whole repo is deleted through the admin
-  route. LFS has no server-side garbage collection, so a live repo's R2 storage only
-  grows.
+- LFS files nothing references any more (a deleted branch, rewritten history, an upload
+  whose push never arrived) are moved to `.trash/` by garbage collection once they are 14
+  days old, and removed 30 days later. See "Garbage collection".
 
 ## Costs
 
@@ -404,6 +501,8 @@ LFS and a standalone LFS server is in `docs/FINDINGS.md`, section G1.
 - `ADMIN_TOKEN` is one shared secret for all admin routes. It is compared in constant
   time, but anyone who holds it can manage every repo, and calls are not tied to a
   person. To rotate it, run `pnpm exec void secret put ADMIN_TOKEN` and deploy.
+- `GC_TOKEN` is a second shared secret, for the garbage collection routes only. It can
+  list, report on, move and restore LFS files, but not create or delete repos.
 - `ARTIFACTS_API_TOKEN` can manage every Artifacts namespace in the account. Give it
   Artifacts Edit on this account only, and nothing else.
 

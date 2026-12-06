@@ -23,11 +23,13 @@ import {
   type MintedToken,
 } from "./artifacts-api.ts";
 import type { Scope } from "./artifacts-access.ts";
+import { trashKey } from "./gc-policy.ts";
 import {
   copyObject,
   deleteObject,
   listObjectKeys,
   repoPrefix,
+  SourceMissingError,
   type R2Settings,
 } from "./presign.ts";
 import { isValidNamespace, isValidOid, isValidRepoName, isValidTokenId } from "../names.ts";
@@ -48,11 +50,11 @@ export const TEMPLATE_REPO = "template";
 // scripts/create-repo.sh.
 export const DEFAULT_TOKEN_TTL = 30 * 24 * 60 * 60;
 
-// How many R2 objects one DELETE call removes at most. A Worker on the Paid plan may make
-// 10,000 subrequests per request (Workers limits page), and each object is one DELETE, so
-// this stays well under that. A repo with more objects needs the DELETE call repeated,
+// How many R2 objects one DELETE call moves to the trash at most. A Worker on the Paid plan
+// may make 10,000 subrequests per request (Workers limits page), and each object is one
+// copy and one DELETE, so this stays well under that. A repo with more objects needs the DELETE call repeated,
 // which is safe: deleting an already deleted repo succeeds (FINDINGS B7).
-export const MAX_OBJECT_DELETES_PER_CALL = 5000;
+export const MAX_OBJECT_DELETES_PER_CALL = 2000;
 
 // How many R2 objects one fork or copy-from-parent call copies at most. Lower than the
 // delete cap because a copy takes longer than a delete (R2 copies the bytes: 3.4 s for
@@ -303,7 +305,10 @@ export function handleRevokeToken(
 }
 
 // DELETE /admin/repos/:namespace/:name
-// Deletes the Artifacts repo, then every LFS object under its R2 prefix.
+// Deletes the Artifacts repo, then moves every LFS object under its R2 prefix to
+// `.trash/<namespace>/<repo>/`, where an R2 lifecycle rule removes it after 30 days
+// (FINDINGS R8). An accidental delete is recoverable on the LFS side for that long (the
+// Git side is gone either way); POST /gc/repos/<namespace>/<repo>/restore copies objects back.
 //
 // Order: the repo goes first. If the R2 step then fails or hits the per-call cap, the
 // leftover objects are unreachable but harmless, and repeating the call finishes the job
@@ -329,13 +334,13 @@ export function handleDeleteRepo(
       if (!(error instanceof ArtifactsApiError && error.status === 404)) throw error;
     }
 
-    const result = await deleteRepoObjects(settings.r2, namespace, name);
+    const result = await trashRepoObjects(settings.r2, namespace, name);
     return json(200, { namespace, name, repo_deleted: true, ...result });
   });
 }
 
-export interface ObjectDeletionResult {
-  objects_deleted: number;
+export interface ObjectTrashResult {
+  objects_trashed: number;
   // Keys under the prefix that are not "<prefix><oid>". hoard never writes such keys, so
   // they are left alone and reported instead of guessed about.
   objects_skipped: number;
@@ -343,35 +348,39 @@ export interface ObjectDeletionResult {
   more_objects_remaining: boolean;
 }
 
-// Deletes up to MAX_OBJECT_DELETES_PER_CALL LFS objects under a repo's prefix.
-export async function deleteRepoObjects(
+// Moves up to MAX_OBJECT_DELETES_PER_CALL LFS objects under a repo's prefix to `.trash/`:
+// copy first, then delete, so a failed copy leaves the original in place. Every object is
+// moved whatever its age; the grace period only protects live repos (gc.ts).
+export async function trashRepoObjects(
   r2: R2Settings,
   namespace: string,
   name: string,
-  maxDeletes: number = MAX_OBJECT_DELETES_PER_CALL,
-): Promise<ObjectDeletionResult> {
+  maxMoves: number = MAX_OBJECT_DELETES_PER_CALL,
+): Promise<ObjectTrashResult> {
   const prefix = repoPrefix(namespace, name);
-  let deleted = 0;
+  let trashed = 0;
   let skipped = 0;
   let continuationToken: string | null = null;
 
   do {
     const page = await listObjectKeys(r2, prefix, continuationToken);
     for (const key of page.keys) {
-      if (!isValidOid(key.slice(prefix.length)) || !key.startsWith(prefix)) {
+      const oid = key.slice(prefix.length);
+      if (!key.startsWith(prefix) || !isValidOid(oid)) {
         skipped++;
         continue;
       }
-      if (deleted >= maxDeletes) {
-        return { objects_deleted: deleted, objects_skipped: skipped, more_objects_remaining: true };
+      if (trashed >= maxMoves) {
+        return { objects_trashed: trashed, objects_skipped: skipped, more_objects_remaining: true };
       }
+      await copyObject(r2, key, trashKey(namespace, name, oid));
       await deleteObject(r2, key);
-      deleted++;
+      trashed++;
     }
     continuationToken = page.nextContinuationToken;
   } while (continuationToken !== null);
 
-  return { objects_deleted: deleted, objects_skipped: skipped, more_objects_remaining: false };
+  return { objects_trashed: trashed, objects_skipped: skipped, more_objects_remaining: false };
 }
 
 // --- forks (B8) ------------------------------------------------------------------------
@@ -404,6 +413,10 @@ export function parseStartAfter(value: unknown): string | null | undefined {
 
 export interface ObjectCopyResult {
   objects_copied: number;
+  // Objects listed under the parent that were gone by the time they were copied, most
+  // likely moved to the trash by a sweep in between. They were unreferenced in the parent,
+  // so the fork does not need them; they are counted, not treated as a failure.
+  objects_missing: number;
   // Keys under the parent's prefix that are not "<prefix><oid>"; never copied.
   objects_skipped: number;
   // True when the per-call cap was reached; call copy-from-parent again with
@@ -428,6 +441,7 @@ export async function copyRepoObjects(
   const toPrefix = repoPrefix(namespace, toRepo);
   const startAfterKey = startAfter === null ? null : fromPrefix + startAfter;
   let copied = 0;
+  let missing = 0;
   let skipped = 0;
   let lastOid: string | null = null;
   let continuationToken: string | null = null;
@@ -443,13 +457,19 @@ export async function copyRepoObjects(
       if (copied >= maxCopies) {
         return {
           objects_copied: copied,
+          objects_missing: missing,
           objects_skipped: skipped,
           more_objects_remaining: true,
           next_start_after: lastOid,
         };
       }
-      await copyObject(r2, key, toPrefix + oid);
-      copied++;
+      try {
+        await copyObject(r2, key, toPrefix + oid);
+        copied++;
+      } catch (error) {
+        if (!(error instanceof SourceMissingError)) throw error;
+        missing++;
+      }
       lastOid = oid;
     }
     continuationToken = page.nextContinuationToken;
@@ -457,6 +477,7 @@ export async function copyRepoObjects(
 
   return {
     objects_copied: copied,
+    objects_missing: missing,
     objects_skipped: skipped,
     more_objects_remaining: false,
     next_start_after: null,

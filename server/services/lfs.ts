@@ -9,9 +9,11 @@ import {
   objectKey,
   presignUrl,
   PRESIGN_SECONDS,
-  storedSize,
+  statObject,
+  type ObjectStat,
   type R2Settings,
 } from "./presign.ts";
+import { isOlderThan, REFRESH_AGE_MS } from "./gc-policy.ts";
 import { isValidNamespace, isValidOid, isValidRepoName } from "../names.ts";
 import { describeAuthorization } from "../redact.ts";
 import { hasExpiredLabel } from "./token-expiry.ts";
@@ -72,7 +74,7 @@ export function parseBatchRequest(body: unknown): BatchRequest | null {
 
 // What buildBatchResponse needs from R2, passed in so tests can use fakes.
 export interface ObjectStore {
-  sizeOf(oid: string): Promise<number | null>;
+  statOf(oid: string): Promise<ObjectStat | null>;
   uploadHref(oid: string): Promise<string>;
   downloadHref(oid: string): Promise<string>;
 }
@@ -80,19 +82,31 @@ export interface ObjectStore {
 // Builds the batch response. `authenticated: true` tells git-lfs the hrefs need no
 // credentials of their own, so it never sends credentials to R2.
 //
-// Upload: an object already stored with the same size gets no actions (dedupe), so
-// stored objects are never offered for overwrite. Otherwise the upload action carries
-// the checksum header signed into the URL, so R2 accepts only bytes that hash to the oid.
+// Upload: an object already stored with the same size, and written less than 13 days ago,
+// gets no actions (dedupe). An older copy is uploaded again, which resets its LastModified:
+// garbage collection deletes unreferenced objects older than 14 days, and without this a
+// push could rely on an old object that a sweep then removes (FINDINGS R8, race 2). The
+// upload action carries the checksum header signed into the URL, so R2 accepts only bytes
+// that hash to the oid.
 // There is no `verify` action: R2's checksum check is stronger than a size check
 // (docs/DECISIONS.md, 2026-11-07).
 //
 // Download: a missing object gets a per-object 404, a size mismatch a 422.
-export async function buildBatchResponse(batch: BatchRequest, store: ObjectStore) {
+export async function buildBatchResponse(
+  batch: BatchRequest,
+  store: ObjectStore,
+  now: Date = new Date(),
+) {
   const objects = [];
   for (const { oid, size } of batch.objects) {
-    const stored = await store.sizeOf(oid);
+    const stat = await store.statOf(oid);
+    const stored = stat === null ? null : stat.size;
     if (batch.operation === "upload") {
-      if (stored === size) {
+      if (
+        stat !== null &&
+        stat.size === size &&
+        !isOlderThan(stat.lastModified, REFRESH_AGE_MS, now)
+      ) {
         objects.push({ oid, size, authenticated: true });
         continue;
       }
@@ -167,7 +181,7 @@ async function checkAccess(
 function storeFor(settings: LfsSettings, location: RepoLocation): ObjectStore {
   const key = (oid: string) => objectKey(location.namespace, location.repo, oid);
   return {
-    sizeOf: (oid) => storedSize(settings.r2, key(oid)),
+    statOf: (oid) => statObject(settings.r2, key(oid)),
     uploadHref: (oid) =>
       presignUrl(settings.r2, "PUT", key(oid), { [CHECKSUM_HEADER]: checksumForOid(oid) }),
     downloadHref: (oid) => presignUrl(settings.r2, "GET", key(oid)),
