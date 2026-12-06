@@ -3,7 +3,7 @@
 
 overrides:
   # Vite+ replaces Vite with its own core build. Ranges, not pins (TECH_STACK.md section 3).
-  vite: npm:@voidzero-dev/vite-plus-core@^8.3.8001
+  vite: npm:@voidzero-dev/vite-plus-core@^8.4.0
   # drizzle-kit (through Void) pulls an old esbuild via @esbuild-kit (TECH_STACK.md trap 9.28).
   "@esbuild-kit/core-utils>esbuild": ^0.28.2
 
