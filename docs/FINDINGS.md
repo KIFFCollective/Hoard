@@ -1500,8 +1500,15 @@ own code and earlier findings, a local git-lfs experiment (`scripts/r8-lsfiles.s
 network), the git and git-lfs manuals shipped with git 2.53.0 and git-lfs 3.7.1, and the
 Cloudflare docs. The maintainer's decisions of 2026-12-05 (full mark and sweep, 14 day
 grace, trash with a lifecycle rule, a scheduled run) are recorded under "Decisions" at
-the end and folded into the recommended approach. SPEC D5 is settled except for the open
-questions listed there.
+the end and folded into the recommended approach.
+
+Updated 2026-12-05 after the maintainer's review of PR #3 ("LGTM GO"): the reference
+policy, the batch change, the conditional delete probe, 30 day trash retention, a
+separate `GC_TOKEN` and trash for repo deletion are all accepted. The scheduled mark step
+must not run on GitHub Actions, because that adds a provider and hoard has to stand
+alone on Cloudflare. "Where the scheduled run happens" below is rewritten as a
+Cloudflare-only design, with new open questions at the end. SPEC D5 is settled except
+for those.
 
 ### Sources
 
@@ -1526,8 +1533,46 @@ questions listed there.
 - Workers limits page: CPU time 30 s by default on Workers Paid, raisable to 5 minutes;
   10,000 subrequests per invocation (FINDINGS B7).
 - Artifacts REST API page: `GET /namespaces/:ns/repos` lists repos with `limit` and
-  `cursor`. No REST route or binding method was found for reading Git objects, commits
-  or refs, so references have to be read over Git (searched 2026-12-05).
+  `cursor`. No REST route was found for reading Git objects, commits or refs (searched
+  2026-12-05).
+- Correction (review update, 2026-12-05): the Artifacts Workers binding page and
+  `@cloudflare/workers-types` 5.20261201.1 (`ArtifactsRepo`) do have read methods:
+  `log({ ref, limit, offset })` (first-parent chain only), `readCommit(hash)` (returns
+  `treeHash` and `parents`), `readTree(hash)` (immediate children: name, mode, hash,
+  type; no size), `readBlob(hash)` and `readFile({ ref, path })`. There is no method that
+  lists refs. hoard cannot use the binding in production today: Void cannot deploy it
+  (SPEC D9, still true at 1.13.0). See option D below.
+- Cloudflare Containers docs (read 2026-12-05): limits page (instance types `lite` 1/16
+  vCPU, 256 MiB, 2 GB disk; `basic` 1/4 vCPU, 1 GiB, 4 GB; `standard-1` 1/2 vCPU, 4 GiB,
+  8 GB; image size up to the instance disk; 50 GB image storage per account); pricing
+  page (billed per 10 ms while running; Workers Paid includes 25 GiB-hours of memory,
+  375 vCPU-minutes and 200 GB-hours of disk a month; memory and disk are billed on the
+  provisioned size, CPU on active use); FAQ ("cold starts can often be in the 1-3 second
+  range", depending on image size; no fixed maximum runtime); local development guide
+  ("ensure that a Docker-compatible CLI tool and engine are installed and running");
+  image management (`wrangler deploy` with a Dockerfile "builds your container image
+  locally using Docker, then pushes it"; an image reference in the Cloudflare registry
+  is used as is); outbound traffic page (a Durable Object can intercept a container's
+  HTTP and HTTPS requests and add credentials, `enableInternet` defaults to false).
+- Cloudflare Sandbox docs (read 2026-12-05): a Linux sandbox is a Durable Object that
+  starts a container; the instance stops after the inactivity timeout (up to 6 hours),
+  on `destroy()`, when its main process exits, or on a platform event; "Cloudflare does
+  not guarantee that an instance runs for a set time". The managed image
+  `cloudflare/debian-trixie` is Node.js 24 on Debian Trixie slim, with no git.
+- Workers limits page (read 2026-12-05): a Cron Trigger invocation has a 15 minute wall
+  time limit, and up to 5 minutes of CPU (30 s by default) for intervals under an hour.
+- Void 1.13.0 docs in `node_modules/void/docs/`: `guide/jobs.md` (cron jobs in `crons/`,
+  `export const cron`, `defineScheduled`); `guide/sandboxes.md` (`getSandbox(id,
+  options)` from `void/sandbox`, `run(argv, { env, signal, cwd })`, `files`,
+  `destroy()`; `inactivityTimeoutMs` default 10 minutes; `enableInternet` default false;
+  "Run Docker for local development and direct deployments that build an image";
+  `sandbox.image` in `void.config.ts` takes a Dockerfile or a Cloudflare registry
+  reference; custom images must include the `sandbox-shim` binary from the
+  `cloudflare/sandbox` image matching Void's Sandbox SDK; the deploy token needs
+  Containers: Edit). Void's sandbox API has no outbound intercept option. Code read:
+  Void's pinned-secrets uploader (`bindingsFromOutput` in `dist/deploy-*.mjs`) handles
+  `durable-object` bindings, and the deploy step has sandbox container handling, so the
+  R7 blocker (no `artifacts` case) does not obviously apply. Not tested.
 - hoard code: the upload batch answers "no actions" when R2 already holds the oid with
   the same size (`server/services/lfs.ts`, `buildBatchResponse`); uploads are one
   presigned PUT with a signed SHA-256 checksum (FINDINGS B1); repo deletion lists the
@@ -1672,32 +1717,40 @@ to `.trash/` instead of deleting them, dry run by default:
 
 1. Upload batch change (in hoard): answer "exists" only for objects younger than the
    refresh age (13 days); otherwise hand out an upload URL. Small, unit-testable, ships
-   before any sweep runs. Without it, (c) is not safe. (Still open: question 2 below.)
-2. `scripts/gc.ts`, the mark step, run by a scheduled job (see "Where the scheduled run
-   happens"). For each repo (from `GET /namespaces/:ns/repos`, or one named repo):
-   - mint a 10 minute read token through `POST /admin/repos/:ns/:name/tokens`;
-   - `git clone --mirror` through hoard into a temporary directory, then
-     `git lfs ls-files --all --json` for the referenced oids;
-   - list the repo's objects through a new admin route (key, size, `LastModified`), and
-     compute candidates: unreferenced and older than 14 days;
-   - print the candidates (dry run, the default). With `--sweep`, send them in batches
-     to a new admin route that moves them to trash (below) and logs each move (oid,
-     size, `LastModified`, never a token).
-   - Also report orphan prefixes (G2): R2 prefixes under a namespace with no repo of that
-     name. Move their objects to trash under the same 14 day rule.
-3. The sweep route, per oid: HEAD the object and skip it if it is now younger than 14
-   days (race 3); `CopyObject` it to `.trash/<namespace>/<repo>/<oid>`; then DELETE the
+   before any sweep runs. Without it, (c) is not safe. (Accepted in review.)
+2. The mark step, per repo: mint a 10 minute read token, `git clone --mirror` into a
+   temporary directory, then `git lfs ls-files --all --json` for the referenced oids.
+   Only this step needs git and git-lfs. It runs in two places with the same shell
+   script (`scripts/gc-mark.sh`, which prints one oid per line):
+   - Scheduled: inside a Cloudflare Sandbox (a container) that hoard's own Worker starts
+     from a Void cron job (see "Where the scheduled run happens"). The Worker does
+     everything else in process, through the same services as the routes below.
+   - By hand: `scripts/gc.ts` on an operator's machine, which runs `gc-mark.sh` locally
+     and calls the GC admin routes with `GC_TOKEN`. Useful for a dry run before
+     enabling the schedule, and for one repo after an incident.
+3. The sweep, per repo (a service in `server/services/`, also exposed as GC admin
+   routes): list the repo's objects (key, size, `LastModified`) and compute candidates:
+   unreferenced and older than 14 days. Dry run (the default) only reports them. In
+   sweep mode, per oid: HEAD the object and skip it if it is now younger than 14 days
+   (race 3); `CopyObject` it to `.trash/<namespace>/<repo>/<oid>`; then DELETE the
    original. If the copy fails, the original is left in place (fail closed). At most
-   1,000 oids per call.
-4. A run stops sweeping after one hour, and never sweeps a repo whose mirror clone or
-   `ls-files` failed (no reference list means no candidates).
+   1,000 oids per route call. Every move is logged (oid, size, `LastModified`, never a
+   token). Also report orphan prefixes (G2): R2 prefixes under a namespace with no repo
+   of that name, moved to trash under the same 14 day rule.
+4. A run stops sweeping after one hour (the cron run is capped at 15 minutes anyway),
+   and never sweeps a repo whose mirror clone or `ls-files` failed (no reference list
+   means no candidates).
 5. An R2 lifecycle rule on the bucket, prefix `.trash/`, expires objects after 30 days
-   (proposed; question 4). R2 removes them "typically within 24 hours" after that
+   (accepted in review). R2 removes them "typically within 24 hours" after that
    (lifecycle docs). The rule is a bucket setting: the operator adds it with
    `wrangler r2 bucket lifecycle add` before the first real sweep, after confirming the
    prefix is exactly `.trash/` (a rule with no prefix would expire every LFS object).
 6. Restoring is an operator action: copy `.trash/<namespace>/<repo>/<oid>` back to
    `<namespace>/<repo>/<oid>`. B9 adds an admin route or a README recipe for it.
+7. Repo deletion (`DELETE /admin/repos/...`, B7) moves the repo's objects to
+   `.trash/<namespace>/<repo>/` with the same copy-then-delete step instead of deleting
+   them (accepted in review), so an accidental delete is recoverable on the LFS side for
+   30 days. The Git side is gone either way. Cost: one Class A operation per object.
 
 #### Why `.trash/` and not `trash/`
 
@@ -1709,25 +1762,78 @@ repo data. This follows the decision to use a trash prefix; only the spelling di
 
 #### Where the scheduled run happens
 
-The mark step needs git and git-lfs. A Worker, including a Cron Trigger, cannot run
-them, and Artifacts has no API to read commits or refs (sources above). Options:
+Rewritten after the review: the mark step must run on Cloudflare only, with no GitHub
+Actions or other outside provider. It needs git and git-lfs, which a Worker cannot run
+(Workers have no processes or disk).
 
-| Option                                                            | How the mark step runs                                                 | Tradeoff                                                                                                                                                                                     |
-| ----------------------------------------------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A. GitHub Actions scheduled workflow (recommended)                | `scripts/gc.ts` on a GitHub runner (git and git-lfs installed), weekly | No new Cloudflare resource; reuses the CI setup. A hoard credential that can sweep must be stored as a GitHub secret, and GitHub's scheduler can start late (check its rules in B9).         |
-| B. Cloudflare Containers (or the Sandbox SDK) from a Cron Trigger | the same script inside a container that a Durable Object starts        | Stays on Cloudflare, but adds a paid, persistent resource, a container image, a new dependency, and Docker for local development and builds (Containers local dev docs). Much more to run.   |
-| C. A Git client inside the Worker                                 | the Worker fetches packs and parses pointers itself                    | Rejected: reimplements Git, which SPEC section 2 lists as a non-goal, or needs a new dependency such as a JavaScript Git client, and pack parsing is CPU heavy against the 30 s CPU default. |
+| Option                                                                                                | Cost per month (20 repos, weekly)                                                  | Limits that matter                                                                                                                                                       | Cold start                                                                | How it reads Artifacts                                                                                                                      | Testing locally without Docker                                                                                                                  |
+| ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| A. GitHub Actions scheduled workflow                                                                  | n/a                                                                                | n/a                                                                                                                                                                      | n/a                                                                       | n/a                                                                                                                                         | n/a. Rejected in review: adds a provider.                                                                                                       |
+| B1. Void Sandbox (Cloudflare Container) with a custom image, started by a Void cron job (recommended) | About $0 extra: inside the Workers Paid included Containers usage (estimate below) | Cron run: 15 min wall time. Instance `basic`: 1 GiB memory, 4 GB disk (Artifacts repos are capped at 1 GB). Image up to the disk size; 50 GB image storage per account   | 1-3 s typical per the docs; plus image pull on first start. Measure in B9 | The Worker mints a 10 minute read token per repo and passes it to the command as an environment variable; the token never leaves Cloudflare | `gc-mark.sh` runs on any machine with git and git-lfs. Worker side: unit tests with a fake sandbox. The real container needs Docker or a deploy |
+| B2. As B1, but the default managed image, installing git and git-lfs with `apt-get` on each run       | As B1, plus a minute or so of instance time per run                                | As B1. Each run depends on Debian package mirrors being up, and package versions float                                                                                   | As B1, plus the package install (tens of seconds)                         | As B1                                                                                                                                       | As B1. No image to build, so no Docker is ever needed to deploy                                                                                 |
+| C. A JavaScript Git client (isomorphic-git) inside the Worker                                         | Workers only                                                                       | 128 MB memory for an in-memory clone; 30 s CPU by default; pack parsing is CPU heavy                                                                                     | none                                                                      | Git over HTTPS with a read token                                                                                                            | Yes. Rejected: new dependency, and it reimplements what git and git-lfs already do (SPEC section 2)                                             |
+| D. Walk history in the Worker with the Artifacts binding read methods                                 | Workers only, plus Artifacts operations per read if reads are billed (unknown)     | No method lists refs (would need the `info/refs` advertisement). Tree entries have no size, so every distinct blob in history is read to find pointers. Subrequest limit | none                                                                      | The binding, no token                                                                                                                       | Yes, with the local Artifacts binding. Blocked: Void cannot deploy the binding (SPEC D9)                                                        |
+| E. Dynamic Workers                                                                                    | Workers only                                                                       | JavaScript, Python or WebAssembly only, no git binary                                                                                                                    | none                                                                      | as C                                                                                                                                        | Same problem as C                                                                                                                               |
 
-Recommended: A. The Worker side (list, sweep, orphan detection, logging) stays in hoard's
-admin routes, so moving the runner later (to B, or to an operator's machine) changes
-only who calls them. The same script still runs by hand with `--dry-run` from an
-operator's machine.
+Recommended: B1. It reuses `git lfs ls-files --all`, whose behavior the local
+experiment above proved, needs no new npm dependency (`void/sandbox` ships with Void),
+and keeps every credential inside Cloudflare. B2 is the fallback if building and pushing
+an image is not acceptable. D is worth revisiting if Void learns to deploy the binding,
+because it would remove the container, but it reimplements reachability and pointer
+detection, and its read costs are unknown.
 
-Credential for the scheduled job (question 5): `ADMIN_TOKEN` can also create and delete
-repos. Storing it in GitHub widens who can do that. A separate `GC_TOKEN` (made with
-`pnpm run secrets gen GC_TOKEN`) accepted only by the list, mint-read-token and sweep
-routes limits the damage of a leak to moving objects into trash, which is recoverable
-for 30 days.
+How B1 would work (for B9):
+
+1. `crons/gc.ts` (Void cron job, weekly, for example `0 3 * * 0`). It lists the repos of
+   each namespace through the existing REST service, in a random order each run.
+2. For each repo, it mints a 10 minute read token (existing service), then runs
+   `sandbox.run(["/usr/local/bin/gc-mark", remoteUrl], { env: { GC_READ_TOKEN },
+   signal: AbortSignal.timeout(5 * 60 * 1000) })` on `getSandbox("gc")`. The script sends
+   the token to git through `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_0=http.extraHeader` and
+   `GIT_CONFIG_VALUE_0`, so it never appears in a command line or a log, clones the
+   Artifacts remote with `--mirror` into a fresh directory, prints the oids from
+   `git lfs ls-files --all --json`, and removes the directory. A non-zero exit means no
+   sweep for that repo.
+3. The Worker parses the oids and calls the sweep service in process (dry run unless a
+   sweep setting is on; see open question 9). No `GC_TOKEN` is involved in the scheduled
+   path.
+4. It stops starting new repos after 10 minutes, so the run ends inside the 15 minute
+   cron limit. The random order means repos that do not fit this week are likely to be
+   reached next week. If B9 measures that a full pass does not fit, the next step is a
+   small per-repo "last run" marker under `.gc/` in R2 (not a namespace, so it can never
+   collide with repo data, and outside the `.trash/` lifecycle rule).
+5. At the end it calls `sandbox.destroy()`, so the instance stops billing at once.
+
+The image (`sandbox/Dockerfile`): Node.js on Debian Trixie slim (the base Void's guide
+shows), `git`, `git-lfs` and `ca-certificates` from Debian, the `sandbox-shim` binary from
+the `cloudflare/sandbox` image matching Void's Sandbox SDK version, and `gc-mark.sh`.
+Base images are pinned by digest, as Void requires for registry references. Building it
+needs Docker once per image change. It is then pushed to the account's Cloudflare
+registry, and `sandbox.image` in `void.config.ts` points at the digest-pinned reference,
+so an ordinary `pnpm run deploy` does not build anything (Void guide: a registry
+reference is used as is). Whether `void deploy` then really runs without Docker is
+open question 7.
+
+Internet access: Void's sandbox API has no outbound intercept, so the container needs
+`enableInternet: true` to reach the Artifacts Git endpoint. The risk is small (it runs
+only hoard's image and script, with argv rather than a shell, and repo names checked by
+`server/names.ts`), but it is wider than needed. Open question 8.
+
+Estimate for B1: 20 repos at about 1 minute each (clone and `ls-files`), weekly, is
+about 87 instance-minutes a month. On `basic` that is about 1.5 GiB-hours of memory (25
+included), at most 22 vCPU-minutes (375 included) and about 6 GB-hours of disk (200
+included). Ten times the repos still fits. The Durable Object behind the sandbox and the
+cron invocation are a few requests and minutes of duration, inside the Workers Paid
+allowance. Egress is small (the clone is ingress). Image storage counts against the
+50 GB per account limit; the pricing page does not list a price for it (open question
+10). So the budget line for the scheduled run is about $0 above the existing $5 Workers
+Paid plan at G1 volumes, to be confirmed with the dashboard after the first runs.
+
+Credential: decided in review, a separate `GC_TOKEN` (made with `pnpm run secrets gen
+GC_TOKEN`), accepted only by the GC admin routes (list objects, dry run report, sweep,
+restore) and not by repo create or delete. With B1 it is needed only for operator runs
+of `scripts/gc.ts`; the scheduled path calls the services in process. The only
+credential that enters the container is one 10 minute read token for one repo.
 
 Flagged tradeoff (simplicity versus correctness), after the decisions:
 
@@ -1755,8 +1861,9 @@ Flagged tradeoff (simplicity versus correctness), after the decisions:
   returns 1,000 keys per call with a cursor. Both are I/O bound, far from 30 s of CPU.
   Copies of large objects take seconds each (FINDINGS B8: 3.4 s for 100 MiB from local
   dev), so the script should send smaller batches when objects are large.
-- GitHub Actions: one short job a week; the mirror clones hold pointers only (Artifacts
-  repos are capped at 1 GB).
+- Containers (option B1): about $0 above Workers Paid at G1 volumes (estimate under
+  "Where the scheduled run happens"). The mirror clones hold pointers only, and
+  Artifacts repos are capped at 1 GB, so the `basic` instance's 4 GB disk is enough.
 
 ### How B9 is tested
 
@@ -1765,7 +1872,7 @@ Flagged tradeoff (simplicity versus correctness), after the decisions:
   nothing; the sweep route skips an object that became young, copies before it deletes,
   and leaves the original when the copy fails; trash keys are always under `.trash/`;
   the minimum grace check; the copy route skipping a missing source; the `GC_TOKEN`
-  route limits (if chosen).
+  route limits.
 - Integration (extend `scripts/b2-integration.sh`, with the grace set to seconds by the
   test flag): in a throwaway `lfsx-test-b2-*` repo, push A on main (kept), push B on a
   branch that is then deleted (candidate), upload C with `git lfs push --object-id`
@@ -1780,8 +1887,17 @@ Flagged tradeoff (simplicity versus correctness), after the decisions:
   list`).
 - Orphan prefix: delete a repo, upload into its prefix directly with the R2 key, confirm
   the sweep reports it and moves it to trash after the grace.
-- Scheduled run: run the workflow once by hand (`workflow_dispatch`) in dry-run mode
-  against production before enabling `--sweep`.
+- Mark script without Docker: `scripts/gc-mark.sh` against local bare repos (as in
+  `scripts/r8-lsfiles.sh`), on any machine with git and git-lfs, including CI.
+- Cron handler without Docker: unit tests with a fake `getSandbox` that returns canned
+  `gc-mark` output, a failing exit code, and a timeout; check that a failed repo is
+  never swept, that the 10 minute budget stops new repos, that the token is passed only
+  in `env`, and that `destroy()` is always called.
+- Real container: needs either Docker running locally for `void dev` (ask the
+  maintainer first) or a deploy. After the maintainer agrees to deploy, trigger one
+  scheduled run in dry-run mode against production (for example through a temporary
+  cron schedule or a GC admin route that runs the same handler) and read its log
+  before turning sweeping on.
 
 ### Decisions (maintainer, 2026-12-05)
 
@@ -1789,22 +1905,43 @@ Flagged tradeoff (simplicity versus correctness), after the decisions:
 - Grace period: 14 days by R2 `LastModified` (batch refresh age 13 days).
 - Move candidates to a trash prefix and let an R2 lifecycle rule do the final delete,
   instead of deleting outright. Spelled `.trash/` (see above).
-- Run it on a schedule. Recommended runner: a weekly GitHub Actions workflow (option A).
+- Run it on a schedule.
+
+From the review of PR #3 (2026-12-05, "LGTM GO"):
+
+- Reference policy: all refs and all their reachable history.
+- Accept the upload batch change (objects older than 13 days are uploaded again).
+- Probe a conditional R2 `DeleteObject` in B9 with a throwaway `lfsx-test-` object.
+- Trash retention: 30 days.
+- A separate `GC_TOKEN`, not `ADMIN_TOKEN`.
+- Repo deletion (B7) also moves objects to `.trash/`.
+- No GitHub Actions for the scheduled run: hoard must stand alone on Cloudflare. A
+  Cloudflare-only runner is recommended above (option B1, a Void Sandbox started by a
+  Void cron job), pending the open questions below.
 
 ### Open questions for the maintainer
 
-1. Reference policy: all refs and all their reachable history (recommended), or
-   something else?
-2. Accept the upload batch change (objects older than 13 days are uploaded again instead
-   of deduped)? It is a change to the hot path, the only part users can notice, and the
-   mark and sweep is not safe without it.
-3. Probe in B9 whether R2 honors a conditional `DeleteObject` (`If-Unmodified-Since` or
-   `If-Match`) with a throwaway `lfsx-test-` object. If it does, the sweep uses it to
-   close the HEAD-then-move window; if not, the window stays and trash covers it.
-4. Trash retention: 30 days (proposed)?
-5. Scheduled runner and credential: GitHub Actions weekly (recommended) or Cloudflare
-   Containers; and a separate `GC_TOKEN` limited to the GC routes (recommended) or
-   `ADMIN_TOKEN` as a GitHub secret?
-6. Should repo deletion (`DELETE /admin/repos/...`, B7) also move objects to `.trash/`
-   instead of deleting them? It would make an accidental repo delete recoverable for
-   the LFS side (the Git side is gone either way), for one Class A operation per object.
+Questions 1 to 6 of the first draft are answered (see "Decisions"). New ones from the
+Cloudflare-only redesign:
+
+7. Building the sandbox image needs Docker once per image change (and Docker stays off
+   on the maintainer's machine). Is it acceptable to start Docker for that one build and
+   push (`wrangler containers push`), with `void.config.ts` pointing at the digest-pinned
+   registry reference so normal deploys need no Docker? B9 must confirm that `void
+   deploy` with a registry reference really skips Docker, and whether `void dev` needs
+   Docker when `void/sandbox` is imported but no sandbox is started. If either answer is
+   no, option B2 (managed image, `apt-get` at run time) avoids building an image at all.
+8. Allow the GC container `enableInternet: true`? Void's sandbox API cannot restrict
+   egress to the Artifacts host. The alternative is the raw `ctx.container` API with
+   `interceptOutboundHttps`, which Void may not expose (B9 checks).
+9. How is sweeping turned on for the scheduled run: a plain setting (for example a
+   `GC_MODE` variable in `env.ts`, `report` by default and `sweep` when set), changed by
+   a deploy? The first runs stay in report mode until the maintainer has read a report.
+10. Budget: B1 is estimated at about $0 above the $5 Workers Paid plan (inside the
+    included Containers usage). Containers need Workers Paid and a deploy token with
+    Containers: Edit and Cloudchamber: Edit (Void guide), which hoard's current deploy
+    credential may not have. Image storage price is not on the Containers pricing page.
+    Confirm the plan and token, and check the dashboard after the first runs.
+11. Weekly is the proposed schedule. Is a weekly run (or a different day and hour) what
+    you want? The 14 day grace means a weekly run frees garbage 14 to 21 days after it
+    becomes unreferenced, plus 30 days in trash.
