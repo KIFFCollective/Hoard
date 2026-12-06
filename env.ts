@@ -1,4 +1,4 @@
-import { defineEnv, string } from "void/env";
+import { defineEnv, oneOf, string } from "void/env";
 
 // Server values. Local values go in .env. The maintainer's production values live in
 // Infisical prod:/hoard and reach the Worker through `pnpm run deploy`; a self-hosted copy
@@ -24,4 +24,15 @@ export default defineEnv({
   // Shared secret for the /admin/ routes, sent as `Authorization: Bearer <ADMIN_TOKEN>`.
   // At least 32 characters; generate it with `openssl rand -hex 32` (SPEC D6).
   ADMIN_TOKEN: string(),
+
+  // Shared secret for the /gc/ routes (garbage collection, B9), sent as
+  // `Authorization: Bearer <GC_TOKEN>`. Separate from ADMIN_TOKEN: it cannot create or
+  // delete repos, and ADMIN_TOKEN cannot sweep. At least 32 characters; generate it with
+  // `pnpm run secrets gen GC_TOKEN`.
+  GC_TOKEN: string(),
+
+  // What the weekly garbage collection run does (crons/gc.ts). "report" (the default) only
+  // logs what it would move to .trash/; "sweep" moves it. Changing it needs a deploy, so
+  // turning sweeping on is a deliberate act after reading a report (FINDINGS R8, question 9).
+  GC_MODE: oneOf(["report", "sweep"]).default("report"),
 });

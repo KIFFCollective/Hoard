@@ -82,8 +82,23 @@ export interface ObjectListPage {
   nextContinuationToken: string | null;
 }
 
+// One listed object: the key, its size in bytes, and when it was last written (R2's
+// LastModified, which a re-upload resets and nothing can backdate).
+export interface ObjectEntry {
+  key: string;
+  size: number;
+  lastModified: Date;
+}
+
+export interface ObjectEntryPage {
+  entries: ObjectEntry[];
+  // Only filled when a delimiter was given: the "folders" directly under the prefix.
+  prefixes: string[];
+  nextContinuationToken: string | null;
+}
+
 // Pulls the text of every <tag>...</tag> out of an S3 XML answer. Workers have no
-// DOMParser, and the two tags hoard reads never contain nested elements.
+// DOMParser, and the tags hoard reads never contain nested elements.
 function xmlValues(xml: string, tag: string): string[] {
   const values: string[] = [];
   const pattern = new RegExp(`<${tag}>([^<]*)</${tag}>`, "g");
@@ -91,32 +106,74 @@ function xmlValues(xml: string, tag: string): string[] {
   return values;
 }
 
-// Lists up to 1,000 object keys under a prefix (S3 ListObjectsV2), in key order. Keys come
-// back as XML text, so `&`, `<` and the like would be escaped; hoard's own keys only ever
-// contain names checked by names.ts, "/" and hex oids, and callers skip anything else.
-//
-// `startAfter` (a full key) starts the listing after that key, so a caller can resume a
-// listing in a later request; `continuationToken` continues one within a request. R2
-// honours both (FINDINGS B8).
+export interface ListOptions {
+  continuationToken?: string | null;
+  // A full key; the listing starts after it (FINDINGS B8).
+  startAfter?: string | null;
+  // "/" groups keys below the prefix into `prefixes` instead of listing them.
+  delimiter?: string;
+}
+
+// Lists up to 1,000 objects under a prefix (S3 ListObjectsV2), in key order, with size and
+// LastModified. Keys come back as XML text, so `&`, `<` and the like would be escaped;
+// hoard's own keys only ever contain names checked by names.ts, "/" and hex oids, and
+// callers skip anything else.
+export async function listObjectEntries(
+  settings: R2Settings,
+  prefix: string,
+  options: ListOptions = {},
+): Promise<ObjectEntryPage> {
+  const url = new URL(bucketUrl(settings));
+  url.searchParams.set("list-type", "2");
+  url.searchParams.set("prefix", prefix);
+  if (options.continuationToken) {
+    url.searchParams.set("continuation-token", options.continuationToken);
+  }
+  if (options.startAfter) url.searchParams.set("start-after", options.startAfter);
+  if (options.delimiter) url.searchParams.set("delimiter", options.delimiter);
+
+  const response = await awsClient(settings).fetch(url.toString());
+  if (!response.ok) throw new Error(`R2 list failed with status ${response.status}`);
+  const xml = await response.text();
+
+  const entries: ObjectEntry[] = [];
+  for (const block of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+    const body = block[1] ?? "";
+    const key = xmlValues(body, "Key")[0];
+    const size = Number(xmlValues(body, "Size")[0]);
+    const lastModified = new Date(xmlValues(body, "LastModified")[0] ?? "");
+    if (key === undefined || !Number.isFinite(size) || Number.isNaN(lastModified.getTime())) {
+      throw new Error("R2 list answer has an object without a key, size or LastModified");
+    }
+    entries.push({ key, size, lastModified });
+  }
+  // The only <Prefix> elements inside <CommonPrefixes> are the groups; the request's own
+  // prefix is echoed outside of it.
+  const prefixes: string[] = [];
+  for (const block of xml.matchAll(/<CommonPrefixes>([\s\S]*?)<\/CommonPrefixes>/g)) {
+    prefixes.push(...xmlValues(block[1] ?? "", "Prefix"));
+  }
+  const truncated = xmlValues(xml, "IsTruncated")[0] === "true";
+  return {
+    entries,
+    prefixes,
+    nextContinuationToken: truncated ? (xmlValues(xml, "NextContinuationToken")[0] ?? null) : null,
+  };
+}
+
+// Lists up to 1,000 object keys under a prefix, in key order. `startAfter` (a full key)
+// starts the listing after that key, so a caller can resume a listing in a later request;
+// `continuationToken` continues one within a request. R2 honours both (FINDINGS B8).
 export async function listObjectKeys(
   settings: R2Settings,
   prefix: string,
   continuationToken: string | null = null,
   startAfter: string | null = null,
 ): Promise<ObjectListPage> {
-  const url = new URL(bucketUrl(settings));
-  url.searchParams.set("list-type", "2");
-  url.searchParams.set("prefix", prefix);
-  if (continuationToken !== null) url.searchParams.set("continuation-token", continuationToken);
-  if (startAfter !== null) url.searchParams.set("start-after", startAfter);
-
-  const response = await awsClient(settings).fetch(url.toString());
-  if (!response.ok) throw new Error(`R2 list failed with status ${response.status}`);
-  const xml = await response.text();
-  const truncated = xmlValues(xml, "IsTruncated")[0] === "true";
+  const page = await listObjectEntries(settings, prefix, { continuationToken, startAfter });
   return {
-    keys: xmlValues(xml, "Key"),
-    nextContinuationToken: truncated ? (xmlValues(xml, "NextContinuationToken")[0] ?? null) : null,
+    keys: page.entries.map((entry) => entry.key),
+    nextContinuationToken: page.nextContinuationToken,
   };
 }
 
@@ -127,6 +184,14 @@ export async function deleteObject(settings: R2Settings, key: string): Promise<v
     method: "DELETE",
   });
   if (!response.ok) throw new Error(`R2 DELETE failed with status ${response.status}`);
+}
+
+// Thrown by copyObject when the source key does not exist (R2 answers 404, FINDINGS B8).
+// Callers that can live without the object, such as a fork copy racing a sweep, catch it.
+export class SourceMissingError extends Error {
+  constructor(key: string) {
+    super(`R2 copy source ${key} does not exist`);
+  }
 }
 
 // Copies one object to another key inside the bucket (S3 CopyObject). R2 copies the bytes
@@ -145,6 +210,7 @@ export async function copyObject(
   });
   // Release the small CopyObjectResult XML body; only the status matters.
   await response.body?.cancel();
+  if (response.status === 404) throw new SourceMissingError(sourceKey);
   if (!response.ok) throw new Error(`R2 copy failed with status ${response.status}`);
 }
 
@@ -157,4 +223,22 @@ export async function storedSize(settings: R2Settings, key: string): Promise<num
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`R2 HEAD failed with status ${response.status}`);
   return Number(response.headers.get("content-length"));
+}
+
+export interface ObjectStat {
+  size: number;
+  lastModified: Date;
+}
+
+// Like storedSize, plus when the object was last written. Null when it does not exist; any
+// other answer throws.
+export async function statObject(settings: R2Settings, key: string): Promise<ObjectStat | null> {
+  const response = await awsClient(settings).fetch(objectUrl(settings, key).toString(), {
+    method: "HEAD",
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`R2 HEAD failed with status ${response.status}`);
+  const lastModified = new Date(response.headers.get("last-modified") ?? "");
+  if (Number.isNaN(lastModified.getTime())) throw new Error("R2 HEAD answer has no Last-Modified");
+  return { size: Number(response.headers.get("content-length")), lastModified };
 }

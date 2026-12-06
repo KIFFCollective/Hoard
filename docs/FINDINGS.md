@@ -25,6 +25,7 @@ Everything created for the experiment, so it can be deleted. Prefix `lfsx-test-`
 | B7 probe repos   | `lfsx-test-b7-<t>-parent`, `-fork` and `lfsx-test-b7-lag-<t>` (REST probes), the integration runs' `lfsx-test-b2-1794127549`, `lfsx-test-b2-1794127697` (local) and `lfsx-test-b2-1794137514` (deployed; `-1794137329` was refused before creation), all in namespace `test`, and R2 objects under `test/lfsx-test-b7-r2-<t>/`. All deleted by the probes and the admin route. | 2026-11-08 | Already deleted. Their tokens died with the repos.                                                                                                        |
 | R5 test tokens   | Four Artifacts tokens for `test/test` minted by `scripts/r5-tokens.sh`: read 60 s, read 600 s, write 600 s, read 2 days (expires 2026-11-09). Values never printed or stored.                                                                                                                                                                                                  | 2026-11-07 | They expire on their own. To revoke earlier: dashboard (Artifacts, repo, tokens).                                                                         |
 | 2026-12-03 runs  | Integration runs after the pnpm and Void 1.12.2 upgrade: `lfsx-test-b2-1796340012` (local) and `lfsx-test-b2-1796346706` (deployed), each with a hoard-made fork, a REST-made fork, their short-lived tokens and R2 objects under their prefixes in `lfsx-test`. All deleted by the script through the admin route.                                                            | 2026-12-03 | Already deleted. Their tokens died with the repos.                                                                                                        |
+| B9 test runs     | `lfsx-test-b9-<time>` repos in namespace `test` from `scripts/b9-integration.sh`, with R2 keys under `test/<repo>/` and `.trash/test/<repo>/`. The script deletes the repo and every key it made; checked empty afterwards. Also the registry image `hoard-gc:b9` (digest `sha256:aeede1e1...`) in the account's Cloudflare registry, kept: the weekly run uses it.            | 2026-12-06 | Image: `wrangler containers images delete hoard-gc:b9`. Everything else already deleted.                                                                  |
 
 ## Wrong assumptions
 
@@ -1945,3 +1946,92 @@ Cloudflare-only redesign:
 11. Weekly is the proposed schedule. Is a weekly run (or a different day and hour) what
     you want? The 14 day grace means a weekly run frees garbage 14 to 21 days after it
     becomes unreferenced, plus 30 days in trash.
+
+## B9: garbage collection
+
+Date: 2026-12-06. Built per FINDINGS R8; operator answers to questions 7 to 11 (default
+recommendations) came through the coordinator. Nothing deployed, no cron, lifecycle rule
+or container created in the cloud (the image push was approved).
+
+### Evidence
+
+- **Conditional DELETE probe** (`scripts/b9-conditional-delete-probe.ts`, throwaway key
+  under `.trash/lfsx-test-b9-probe-<time>/`, deleted):
+  - `DELETE` with `If-Unmodified-Since` a day before the object's `Last-Modified`: **204,
+    object deleted**. R2 ignores the header on DeleteObject.
+  - `DELETE` with `If-Match` a wrong ETag: **412 PreconditionFailed**, object kept. R2
+    honors `If-Match` on DeleteObject.
+  - Consequence: race 3 is **not closed**. A re-upload of the same bytes has the same
+    ETag (MD5 of a single PUT), so `If-Match` cannot tell a fresh copy from the listed
+    one. The sweep keeps the HEAD-before-move check (a window of milliseconds) and the
+    copy-before-delete order. Flagged tradeoff: an object re-uploaded inside that window
+    is in `.trash/` for 30 days and restorable (`POST /gc/repos/.../restore`, or
+    `git lfs push --all` from any clone). Not worth the complexity of anything cleverer.
+- **Q7, Docker.** `void dev` with `void/sandbox` imported (even only by a cron, even as a
+  dynamic import) tries to prepare container images. On this Windows machine it stops
+  with "Local development with containers is currently not supported on Windows", with
+  Docker on or off; with a registry image it also asks for `CLOUDFLARE_API_TOKEN`.
+  `dev.enable_containers: false` in the generated Cloudflare config is not honored by
+  the Vite plugin. Workaround used: `void.config.ts` leaves `sandbox` out and narrows
+  `inference.scanDirs` (no `crons/`) when the command is `dev`, so `pnpm run dev` starts
+  without Docker and `/api/health` answers 200. `vp build` (not dev) writes the container
+  (`containers` with the registry image, class `SandboxV1`) and the cron trigger
+  (`0 3 * * 0`) into `dist/ssr/wrangler.json`, with no Docker involved. Not verified:
+  `void deploy` itself (not run; no deploy approved). Docker was needed once, for
+  `docker build` and `wrangler containers push`.
+- **Image.** `sandbox/Dockerfile`: node:26.12.1-trixie-slim, git 2.47.3, git-lfs 3.6.1,
+  `sandbox-shim` from `cloudflare/sandbox:1.0.3` (matches Void 1.13.0's SDK), `gc-mark`.
+  533 MB, linux/amd64. Ran `gc-mark` inside it against a local bare repo: 2 oids from
+  history. Pushed as `registry.cloudflare.com/<account>/hoard-gc:b9`, digest
+  `sha256:aeede1e1ddad16fe55856d06cea441eff1777396e29ba24b452fb3a7d8c00dc7` (this is
+  the digest in `void.config.ts`). The base image is by tag, not digest (Void's own
+  Dockerfile does the same); the pushed image is what is pinned.
+- **Q10, token.** `wrangler whoami` shows the OAuth login has `containers (write)` and
+  `cloudchamber (write)`. The Workers Paid plan was not checked (assumed, as approved).
+  Whether the credential `void deploy` uses is the same one is untested.
+- **Q8.** Void's sandbox API has no outbound intercept; `getSandbox("gc", {
+  enableInternet: true })` as approved.
+- **Integration test** (`scripts/b9-integration.sh`, against `pnpm run dev` on real
+  Artifacts and R2, grace 20 s): **43 of 43 pass**. Covers: `ADMIN_TOKEN` refused on
+  `/gc/`, `GC_TOKEN` refused on `/admin/`; A on main, B on a deleted branch, C uploaded
+  with `git lfs push --object-id` and never pushed, D on a tag only, E uploaded after
+  the wait (young, unpushed); `gc-mark.sh` against the real Artifacts remote prints
+  exactly A and D; the dry run lists exactly B and C and moves nothing; `--sweep` moves B
+  and C (R2 404 under the repo prefix, 200 under `.trash/`), A, D, E untouched; a fresh
+  clone pulls A and `git lfs fetch --all` passes; restore brings B back and it downloads
+  with the right checksum; deleting the repo moves its 4 objects to `.trash/`; a late
+  upload into the deleted repo's prefix is reported as an orphan and swept. Afterwards
+  the test's prefixes were empty in R2.
+- Not tested live: the upload batch's 13 day refresh (age cannot be set; unit tests cover
+  12.99, 13 and 400 days), the weekly cron and the container (need a deploy), the
+  lifecycle rule (not created).
+- Trap found: a machine with a global `core.hooksPath` (the KIFF bot identity sets one)
+  never runs git-lfs's pre-push hook, so pushes upload no LFS objects and the first run of
+  the test failed on that. The script sets a local hooks path and `git lfs install
+  --local` first.
+
+### What was built
+
+- `server/services/gc-policy.ts`: 14 day grace, 13 day refresh age, 1 day minimum grace,
+  `.trash/` keys.
+- `lfs.ts`: the batch answers "exists" only for a stored object of the same size that is
+  under 13 days old.
+- `gc.ts`: candidate selection, sweep (report or sweep mode, per-object HEAD recheck,
+  copy then delete, stop on first failure, 1,000 per call, 1 hour limit), restore, repo
+  discovery with orphan detection (only a 404 is "no repo"), and the `/gc/` routes behind
+  `GC_TOKEN`.
+- `admin.ts`: repo delete moves objects to `.trash/` (response field is now
+  `objects_trashed`; the per-call cap went from 5,000 to 2,000 because each object is a
+  copy and a delete); the fork copy counts a vanished source as `objects_missing`.
+- `gc-run.ts` and `crons/gc.ts`: the weekly run with an injectable sandbox; `GC_MODE`.
+- `scripts/gc-mark.sh`, `scripts/gc.ts`, `sandbox/Dockerfile`.
+- 114 unit tests pass (`pnpm run check`).
+
+### Flagged tradeoffs
+
+- Reference list quality is the safety limit: an empty or truncated list makes every old
+  object a candidate. Mitigations: the mark step must exit 0 and print only oids, the
+  routes refuse a missing list, the default is a report, and trash is restorable.
+- Orphan detection trusts Artifacts' 404 for "no such repo"; any other answer leaves the
+  prefix alone.
+- `pnpm run dev` cannot exercise the container or the cron (see Q7 above).

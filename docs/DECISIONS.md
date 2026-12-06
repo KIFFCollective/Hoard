@@ -362,3 +362,14 @@ One short entry per non-obvious choice. Newest at the bottom.
     call with a wrong token, and an expired token label all 401. Not run:
     `scripts/b2-integration.sh` (needs real credentials and creates real repos and R2
     objects) and no deploy.
+- 2026-12-06 (B9): Garbage collection built as decided in R8, with these choices.
+  Runner: Void cron plus a Sandbox container from our own image (registry reference
+  pinned by digest), `enableInternet: true`, weekly, `GC_MODE` defaulting to `report`
+  (operator approved the recommended defaults for R8 questions 7 to 11). Race 3 stays
+  open: R2 ignores `If-Unmodified-Since` on DELETE and `If-Match` cannot see a re-upload
+  of identical bytes (FINDINGS B9), so the sweep rechecks age with HEAD and relies on
+  trash. Report and sweep are separate routes (not a flag), so a dry run cannot become a
+  sweep by a typo. The sweep stops at its first failed move. `void.config.ts` drops the
+  sandbox and `crons/` from inference when the command is `dev`, because Void's dev server
+  otherwise needs container support that does not exist on Windows. Repo delete now
+  moves objects to `.trash/` (field `objects_trashed`, cap 2,000 per call).

@@ -49,10 +49,15 @@ describe("parseBatchRequest", () => {
   });
 });
 
-// A fake store: `stored` maps oid to stored size.
-function fakeStore(stored: Record<string, number>): ObjectStore {
+const now = new Date("2026-12-06T12:00:00Z");
+const daysAgo = (days: number) => new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+
+// A fake store: `stored` maps oid to stored size, and `ages` (in days) to how long ago each
+// object was written (default: just now).
+function fakeStore(stored: Record<string, number>, ages: Record<string, number> = {}): ObjectStore {
   return {
-    sizeOf: async (id) => stored[id] ?? null,
+    statOf: async (id) =>
+      stored[id] === undefined ? null : { size: stored[id], lastModified: daysAgo(ages[id] ?? 0) },
     uploadHref: async (id) => `https://r2.test/PUT/${id}`,
     downloadHref: async (id) => `https://r2.test/GET/${id}`,
   };
@@ -82,14 +87,30 @@ describe("buildBatchResponse, upload", () => {
     const response = await buildBatchResponse(
       { operation: "upload", objects: [{ oid, size: 3 }] },
       fakeStore({ [oid]: 3 }),
+      now,
     );
     expect(response.objects[0]).toEqual({ oid, size: 3, authenticated: true });
+  });
+
+  test("an object 13 days old or older is uploaded again; a younger one is deduped", async () => {
+    const answer = async (days: number) =>
+      (
+        await buildBatchResponse(
+          { operation: "upload", objects: [{ oid, size: 3 }] },
+          fakeStore({ [oid]: 3 }, { [oid]: days }),
+          now,
+        )
+      ).objects[0];
+    expect(await answer(12.99)).not.toHaveProperty("actions");
+    expect(await answer(13)).toHaveProperty("actions.upload");
+    expect(await answer(400)).toHaveProperty("actions.upload");
   });
 
   test("a stored object with a different size is uploaded again (checksum still enforced)", async () => {
     const response = await buildBatchResponse(
       { operation: "upload", objects: [{ oid, size: 3 }] },
       fakeStore({ [oid]: 2 }),
+      now,
     );
     expect(response.objects[0]).toHaveProperty("actions.upload");
   });
@@ -107,7 +128,8 @@ describe("buildBatchResponse, download", () => {
           { oid: third, size: 9 },
         ],
       },
-      fakeStore({ [oid]: 3, [third]: 8 }),
+      fakeStore({ [oid]: 3, [third]: 8 }, { [oid]: 400 }),
+      now,
     );
     expect(response.objects[0]).toEqual({
       oid,

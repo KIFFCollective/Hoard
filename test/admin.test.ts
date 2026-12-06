@@ -3,7 +3,6 @@ import {
   checkRepoNames,
   DEFAULT_TOKEN_TTL,
   copyRepoObjects,
-  deleteRepoObjects,
   handleCopyFromParent,
   handleCreateRepo,
   handleDeleteRepo,
@@ -17,6 +16,7 @@ import {
   parseStartAfter,
   parseTtl,
   TEMPLATE_REPO,
+  trashRepoObjects,
   type AdminSettings,
 } from "../server/services/admin.ts";
 
@@ -339,7 +339,10 @@ describe("tokens", () => {
 
 // R2 ListObjectsV2 answers, in the shape R2 returned in the B7 probe.
 function listXml(keys: string[], next: string | null): Response {
-  const contents = keys.map((key) => `<Contents><Key>${key}</Key><Size>1</Size></Contents>`);
+  const contents = keys.map(
+    (key) =>
+      `<Contents><Key>${key}</Key><Size>1</Size><LastModified>2026-01-01T00:00:00.000Z</LastModified></Contents>`,
+  );
   const truncated = next === null ? "false" : "true";
   const token = next === null ? "" : `<NextContinuationToken>${next}</NextContinuationToken>`;
   return new Response(
@@ -358,6 +361,7 @@ describe("DELETE /admin/repos/:namespace/:name", () => {
           ? listXml([`team/cheese/${oid(1)}`, `team/cheese/${oid(2)}`], "page2")
           : listXml([`team/cheese/${oid(3)}`, "team/cheese/not-an-oid"], null);
       }
+      if (method === "PUT") return new Response("<CopyObjectResult/>");
       if (method === "DELETE" && url.startsWith(r2Bucket))
         return new Response(null, { status: 204 });
       return fail(500, `unexpected ${method} ${url}`);
@@ -373,7 +377,7 @@ describe("DELETE /admin/repos/:namespace/:name", () => {
       namespace: "team",
       name: "cheese",
       repo_deleted: true,
-      objects_deleted: 3,
+      objects_trashed: 3,
       objects_skipped: 1,
       more_objects_remaining: false,
     });
@@ -381,17 +385,24 @@ describe("DELETE /admin/repos/:namespace/:name", () => {
     expect(calls[0]?.url).toBe(`${apiBase}/repos/cheese`);
     const listUrl = new URL(calls[1]?.url ?? "");
     expect(listUrl.searchParams.get("prefix")).toBe("team/cheese/");
-    const deletedKeys = calls
-      .filter((call) => call.method === "DELETE" && call.url.startsWith(r2Bucket))
-      .map((call) => new URL(call.url).pathname);
-    expect(deletedKeys).toEqual([1, 2, 3].map((n) => `/lfs-bucket/team/cheese/${oid(n)}`));
+    // Each object is copied under .trash/ first and only then deleted from the repo prefix.
+    const r2Calls = calls.filter((call) => call.url.startsWith(r2Bucket) && call.method !== "GET");
+    expect(r2Calls.map((call) => `${call.method} ${new URL(call.url).pathname}`)).toEqual(
+      [1, 2, 3].flatMap((n) => [
+        `PUT /lfs-bucket/.trash/team/cheese/${oid(n)}`,
+        `DELETE /lfs-bucket/team/cheese/${oid(n)}`,
+      ]),
+    );
+    expect(calls.find((call) => call.method === "PUT")?.copySource).toBe(
+      `lfs-bucket/team/cheese/${oid(1)}`,
+    );
   });
 
   test("a repo that is already gone still gets its objects cleaned up", async () => {
     stubFetch((method, url) => {
       if (url.startsWith(apiBase)) return fail(404, "Repository not found");
       if (method === "GET") return listXml([`team/cheese/${oid(1)}`], null);
-      return new Response(null, { status: 204 });
+      return new Response("<CopyObjectResult/>");
     });
     const response = await handleDeleteRepo(
       adminRequest("DELETE", "/admin/repos/team/cheese"),
@@ -400,7 +411,7 @@ describe("DELETE /admin/repos/:namespace/:name", () => {
       "cheese",
     );
     expect(response.status).toBe(200);
-    expect(((await response.json()) as { objects_deleted: number }).objects_deleted).toBe(1);
+    expect(((await response.json()) as { objects_trashed: number }).objects_trashed).toBe(1);
   });
 
   test("the template repo cannot be deleted here", async () => {
@@ -430,7 +441,7 @@ describe("DELETE /admin/repos/:namespace/:name", () => {
   });
 });
 
-describe("deleteRepoObjects", () => {
+describe("trashRepoObjects", () => {
   test("stops at the cap and reports that more remain", async () => {
     stubFetch((method) =>
       method === "GET"
@@ -438,10 +449,10 @@ describe("deleteRepoObjects", () => {
             [1, 2, 3].map((n) => `team/cheese/${oid(n)}`),
             null,
           )
-        : new Response(null, { status: 204 }),
+        : new Response("<CopyObjectResult/>"),
     );
-    expect(await deleteRepoObjects(settings.r2, "team", "cheese", 2)).toEqual({
-      objects_deleted: 2,
+    expect(await trashRepoObjects(settings.r2, "team", "cheese", 2)).toEqual({
+      objects_trashed: 2,
       objects_skipped: 0,
       more_objects_remaining: true,
     });
@@ -501,6 +512,7 @@ describe("POST /admin/repos/:namespace/:name/fork", () => {
       scope: "write",
       expires_at: minted.expires_at,
       objects_copied: 2,
+      objects_missing: 0,
       objects_skipped: 1,
       more_objects_remaining: false,
       next_start_after: null,
@@ -591,6 +603,7 @@ describe("POST /admin/repos/:namespace/:name/copy-from-parent", () => {
       name: "brie",
       parent: "cheese",
       objects_copied: 1,
+      objects_missing: 0,
       objects_skipped: 0,
       more_objects_remaining: false,
       next_start_after: null,
@@ -664,9 +677,31 @@ describe("copyRepoObjects", () => {
     );
     expect(await copyRepoObjects(settings.r2, "team", "cheese", "brie", null, 2)).toEqual({
       objects_copied: 2,
+      objects_missing: 0,
       objects_skipped: 0,
       more_objects_remaining: true,
       next_start_after: oid(2),
+    });
+  });
+
+  test("skips a source that is gone and counts it", async () => {
+    stubFetch((method, url) => {
+      if (method === "GET") {
+        return listXml(
+          [1, 2, 3].map((n) => `team/cheese/${oid(n)}`),
+          null,
+        );
+      }
+      // A sweep moved object 2 to the trash between the listing and the copy.
+      return url.endsWith(oid(2))
+        ? new Response("<Error><Code>NoSuchKey</Code></Error>", { status: 404 })
+        : new Response("<CopyObjectResult/>");
+    });
+    const result = await copyRepoObjects(settings.r2, "team", "cheese", "brie", null);
+    expect(result).toMatchObject({
+      objects_copied: 2,
+      objects_missing: 1,
+      more_objects_remaining: false,
     });
   });
 

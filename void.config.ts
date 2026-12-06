@@ -1,5 +1,12 @@
 import { defineConfig } from "void/config";
 
+// Local development (`pnpm run dev`) leaves the garbage collection container out. Cloudflare's
+// dev server cannot run containers on Windows and needs Docker everywhere else, and Void
+// turns the container on as soon as a scanned file imports `void/sandbox` (FINDINGS B9).
+// Schedules do not fire in dev anyway, and the cron's logic is covered by unit tests with a
+// fake sandbox. Builds and deploys always include it.
+const isDevServer = process.argv.includes("dev") || process.env.npm_lifecycle_event === "dev";
+
 export default defineConfig({
   worker: {
     compatibility_date: "2026-11-01",
@@ -13,4 +20,20 @@ export default defineConfig({
     preview_urls: false,
     routes: [],
   },
+
+  ...(isDevServer
+    ? { inference: { scanDirs: ["routes", "middleware", "src"] } }
+    : {
+        // The weekly garbage collection run (crons/gc.ts) starts this container to run git
+        // and git-lfs. The image is built from sandbox/Dockerfile and pushed once per change
+        // with `wrangler containers push` (README, "Garbage collection"), so a normal
+        // deploy builds nothing and needs no Docker. A registry reference must be pinned by
+        // digest. `basic` is 1 GiB of memory and 4 GB of disk, enough for a mirror clone of
+        // pointer files (Artifacts repos are capped at 1 GB).
+        sandbox: {
+          image:
+            "registry.cloudflare.com/2410c4a296b515d5b4d9084926ecc4f2/hoard-gc@sha256:aeede1e1ddad16fe55856d06cea441eff1777396e29ba24b452fb3a7d8c00dc7",
+          instanceType: "basic" as const,
+        },
+      }),
 });
