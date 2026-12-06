@@ -57,3 +57,8 @@ Format: `- YYYY-MM-DD: what happened, what fixed it, versions involved.`
   LFS files on such a machine needs a `pre-push` hook in that folder that also runs
   `git lfs pre-push "$@"`, or a per-command `core.hooksPath` (hoard's
   `scripts/b2-integration.sh` does the latter).
+- 2026-12-06: **`void deploy` from a git worktree says "Not logged in".** The Cloudflare
+  connection lives in the gitignored `.void/project.json` (`platform: cloudflare`) and
+  `.void/cloudflare.json` (workers.dev subdomain), so a fresh worktree lacks it and Void
+  falls back to its own hosted login. Copy those two files from the main checkout (they
+  hold no secrets), or run `void connect --platform cloudflare` in the worktree.

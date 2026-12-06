@@ -2114,9 +2114,32 @@ deleted by the script.
   `copy-from-parent` on it answers 409 (Artifacts gives it no `source`, as R7 found for
   any repo that is not a fork).
 - `{"template": "no"}`: 400.
-- Not run live: the "template left out, namespace without a template" fallback (needs a
-  namespace without a template). It relies on the fork of a missing repo answering 404
-  `Repository not found` (FINDINGS B7) and is covered by unit tests.
+- The "template left out, namespace without a template" fallback was checked live after
+  the deploy (below).
+
+### Live check after the deploy (2026-12-06)
+
+Deployed `1435a8b` with `pnpm run deploy`; `/api/health` answered 200. Then, against
+production, in a throwaway namespace (tokens redacted):
+
+```
+GET  namespaces/lfsx-test-notemplate               404  "Namespace not found"
+POST /admin/repos {namespace: lfsx-test-notemplate, name: lfsx-test-blank-<t>, ttl: 600}
+                                                   201  created_from: "blank"
+GET  namespaces/lfsx-test-notemplate               200  repo_count 1
+GET  .../repos/lfsx-test-blank-<t>                 200  source: null, default_branch: "main"
+git ls-remote through hoard                        exit 0, no refs
+POST /admin/repos/.../copy-from-parent             409  "... is not a fork of a repo in ..."
+DELETE /admin/repos/...                            200  repo_deleted, objects_trashed 0
+DELETE namespaces/lfsx-test-notemplate (REST)      204
+GET  namespaces/lfsx-test-notemplate               404
+```
+
+So the fork of the missing template answered 404, and `POST /repos` then created the
+repo and, with it, the namespace that did not exist. Consequence: a mistyped
+`namespace` in `POST /admin/repos` now makes a new namespace with a blank repo, where it
+used to answer 404. Sending `"template": true` keeps the old strict behavior. Both the
+repo and the namespace were deleted; nothing is left behind.
 
 ### git-lfs uploads nothing when core.hooksPath is set globally
 
@@ -2126,5 +2149,6 @@ fine. The clone had no `pre-push` hook: the global `.gitconfig` sets `core.hooks
 the GitHub Access Broker's hooks folder, which replaces `.git/hooks`, so git-lfs's
 pre-push hook (which uploads the objects) never ran and git pushed only the pointers.
 With the script pointing `core.hooksPath` at a folder holding only
-`exec git lfs pre-push "$@"`, all checks passed. `scripts/b9-integration.sh` pushes LFS
-files the same way and likely needs the same fix before its next run on this machine.
+`exec git lfs pre-push "$@"`, all checks passed. `scripts/b9-integration.sh` already
+handles this: it sets `core.hooksPath` to the clone's own hooks folder and runs
+`git lfs install --local`, so it needs no change.
