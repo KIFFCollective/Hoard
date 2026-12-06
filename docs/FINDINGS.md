@@ -5,6 +5,30 @@ Running log of research results with raw evidence. One section per milestone fro
 HTTP status codes and response bodies. Redact `Authorization` headers, tokens and
 `?expires=` suffixes.
 
+## Index
+
+The sections below appear in the order they were written, so the milestone numbers
+are not in order. Each line gives the outcome.
+
+| Section | Outcome                                                                                            |
+| ------- | -------------------------------------------------------------------------------------------------- |
+| R0      | A plain Artifacts repo works with stock git, and tokens work as Bearer or Basic auth.              |
+| R1      | Artifacts has no LFS server, so `info/lfs/objects/batch` answers 404.                              |
+| R3      | A Void route passes Git smart HTTP through to Artifacts unchanged, locally and deployed (SPEC D1). |
+| R4      | git-lfs works with presigned R2 URLs signed by `aws4fetch`.                                        |
+| R5      | Auth option A: forward the caller's Artifacts token and check it against Artifacts (SPEC D2).      |
+| R2      | Artifacts limits: 32 MiB per object and 64 MiB per push.                                           |
+| R6      | New repos get a seeded `.gitattributes` from an operator script (SPEC D4).                         |
+| G1      | GO for Phase 2, for small teams with operator-managed repos.                                       |
+| B1, B2  | R2 enforces the signed checksum; the LFS handler and the integration test pass.                    |
+| B5      | hoard's access checks produce no Artifacts usage events, so no cache is needed (SPEC D8).          |
+| B6      | Expired tokens get 401, so git asks for a new token.                                               |
+| R7      | The Artifacts binding works locally, but Void cannot deploy it, so hoard uses the REST API (D9).   |
+| B7      | Admin routes for repos and tokens, tested locally and deployed.                                    |
+| B8      | Forks get copies of their parent's LFS objects (SPEC D7).                                          |
+| R8      | Garbage collection design: mark and sweep, 14 day grace, `.trash/` for 30 days (SPEC D5).          |
+| B9      | Garbage collection built and deployed 2026-12-06 in report mode.                                   |
+
 ## Throwaway resources
 
 Everything created for the experiment, so it can be deleted. Prefix `lfsx-test-`.
@@ -1924,7 +1948,8 @@ From the review of PR #3 (2026-12-05, "LGTM GO"):
 ### Open questions for the maintainer
 
 Questions 1 to 6 of the first draft are answered (see "Decisions"). New ones from the
-Cloudflare-only redesign:
+Cloudflare-only redesign follow. The operator accepted the recommended answer to each of
+questions 7 to 11 on 2026-12-06 (B9 below, DECISIONS 2026-12-06).
 
 7. Building the sandbox image needs Docker once per image change (and Docker stays off
    on the maintainer's machine). Is it acceptable to start Docker for that one build and

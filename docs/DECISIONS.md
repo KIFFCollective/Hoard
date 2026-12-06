@@ -2,6 +2,16 @@
 
 One short entry per non-obvious choice. Newest at the bottom.
 
+Entries by period, for finding things quickly:
+
+- 2026-11-06 to 2026-11-07: the proxy design, the stack, auth option A, presigned R2
+  URLs, repo seeding and the v1 build (R0 to R6, G1, B1 to B3).
+- 2026-11-07 to 2026-11-21: v2 planning, CI, expired tokens, the REST API for repo
+  management, admin routes and forks (B5 to B8, R7).
+- 2026-12-03 to 2026-12-05: Infisical secrets, the move to pnpm, the stack template, and
+  the Void upgrades.
+- 2026-12-06: garbage collection and its deploy (B9).
+
 - 2026-11-06: Project name is hoard (working title). Code uses plain names (SPEC 1.1).
 - 2026-11-06: Design is a Worker proxy in front of Artifacts that serves Git and LFS
   from one host. It replaces the earlier "lfs-for-artifacts" design, a standalone LFS
@@ -338,7 +348,8 @@ One short entry per non-obvious choice. Newest at the bottom.
   push` set the six secrets again (same values, six new Worker versions), then
   `void deploy` uploaded the Void 1.12.2 build. `scripts/b2-integration.sh` passed 58 of
   58 locally and then against production (FINDINGS B8). Moving local development values
-  to varlock and Infisical (module 8.8) is filed for later (TODO, "Later").
+  to varlock and Infisical (module 8.8) is filed for later (TODO, "Later"; that section
+  was removed on 2026-12-04, and hoard still uses a plain `.env`).
 - 2026-12-05: Upgrade to Void 1.13.0 (from 1.12.2), Vite+ 1.9.0 (from 1.8.0),
   vite-plus-core 8.4.0 and, through Void, hono 4.13.23. The `vite` override floor is now
   `^8.4.0`. No code or config change was needed. `pnpm update --latest` updated the
