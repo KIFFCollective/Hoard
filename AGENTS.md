@@ -7,8 +7,9 @@ the roadmap milestone the maintainer names. Check `docs/TODO.md` for open items 
 
 Run `pnpm run check` to type-check, lint and test in one command, instead of running each tool separately.
 
-v1 is done and released as `v0.1.0`. Current work is `docs/roadmap/v2.md`: take the
-first milestone in its order table that is not ticked, one milestone per session. Keep
+v1 is done and released as `v0.1.0`. v2 (`docs/roadmap/v2.md`) is done and deployed
+except P1, a plan for a custom domain. Take the first milestone in its order table that
+is not ticked, one milestone per session. Keep
 honoring the GO conditions in `docs/FINDINGS.md` (G1, section 5).
 
 ## Where things live
@@ -75,7 +76,7 @@ honoring the GO conditions in `docs/FINDINGS.md` (G1, section 5).
     value already on the Worker.
   - Never generate or store a new value for a name the Worker already has, and run
     `secrets adopt` only for the names the maintainer confirms are in Infisical
-    (newsecret step 7). All six current secrets are backed up and adopted.
+    (newsecret step 7). All seven current secrets are in Infisical.
   - Two differences from the skill in hoard. Deploys still need the maintainer's
     go-ahead (above), so newsecret step 6 ends with asking, not deploying. And hoard
     does not use varlock yet: development values are in the root `.env` (gitignored,

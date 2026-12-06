@@ -5,36 +5,34 @@ person (accounts, money, decisions).
 
 ## Open now
 
-B5 to B9 are done and deployed (B9 garbage collection deployed 2026-12-06 in report
-mode, FINDINGS B9). Next in `docs/roadmap/v2.md` is P1 (plan only). Ask before deploys
-and new resources.
+v2 is done and deployed except P1, a plan for a custom domain (`docs/roadmap/v2.md`).
+Garbage collection (B9) was deployed on 2026-12-06 in report mode (FINDINGS B9). Ask
+before deploys and new resources. Finished work is recorded in the roadmaps,
+`docs/DECISIONS.md` and `docs/FINDINGS.md`, not here.
 
 - **[Operator] Read the first garbage collection report** before turning sweeping on.
   The manual dry run of 2026-12-06 found 1 candidate (a 3 byte test object in
-  `test/test`, FINDINGS B9). The first scheduled run is Sunday 2026-12-13 03:00 UTC:
-  its `gc-candidate` and `gc-repo` lines are in `void project logs`. To sweep, set
+  `test/test`, FINDINGS B9). The first scheduled run is Sunday 2026-12-13 03:00 UTC,
+  and its `gc-candidate` and `gc-repo` lines are in `void project logs`. To sweep, set
   `GC_MODE=sweep` (in Infisical `prod:/hoard`, then `pnpm run deploy`).
-- **[Agent] After 2026-12-13, check the first scheduled run**: that the container
-  started, each repo got `gc-repo` (no `failed`), how long the run took against the 15
-  minute cron limit, and the Containers cost in the dashboard. If repos do not fit, add
-  the per-repo "last run" marker under `.gc/` (FINDINGS R8).
+- **[Agent] After 2026-12-13, check the first scheduled run.** Check that the container
+  started, that each repo got a `gc-repo` line without `failed`, how long the run took
+  against the 15 minute cron limit, and the Containers cost in the dashboard. If the
+  repos do not fit in one run, add the per-repo "last run" marker under `.gc/`
+  (FINDINGS R8).
 - **[Agent] Rerun `scripts/b9-integration.sh` against production** when convenient
-  (`PROXY=https://hoard.<subdomain>.workers.dev`); `.env` now has the production
-  `GC_TOKEN` and `ADMIN_TOKEN`.
-- **[Agent] Check that `void deploy` works with Docker stopped** at the next deploy
-  (Docker was running during the B9 deploy, though no image was built).
+  (`PROXY=https://hoard.<subdomain>.workers.dev`). `.env` has the production `GC_TOKEN`
+  and `ADMIN_TOKEN`. The integration scripts read `ADMIN_TOKEN` from `.env`, so `.env`
+  must hold the same value as the hoard under test.
+- **[Agent] Check that `void deploy` works with Docker stopped** at the next deploy.
+  Docker was running during the B9 deploy, though no image was built.
 - **[Agent] Revisit the dev workaround** in `void.config.ts` (sandbox and `crons/` hidden
   from `vp dev`) when Void or the Cloudflare Vite plugin can skip containers in dev, or
   honors `dev.enable_containers`.
 - **[Agent] Rebuild and re-pin the sandbox image** when Void's sandbox SDK version
   changes (the `sandbox-shim` tag in `sandbox/Dockerfile`).
-- **[Agent] Optionally pin the sandbox base image by digest** (it is by tag today).
-
-- Note: `scripts/b2-integration.sh` loads `ADMIN_TOKEN` from `.env`, so `.env` must
-  hold the same value as the hoard under test (local and production now match).
-- **\[Operator\] Create the `template` repo in each namespace you use** with
-  `TOKEN_FILE=... NAMESPACE=<ns> bash scripts/create-repo.sh template` (README, "Admin
-  routes"). `test/template` already exists.
+- **[Agent] Optionally pin the sandbox base image by digest** (it is pinned by tag
+  today).
 
 ## Maintenance
 
@@ -43,7 +41,9 @@ and new resources.
   from `.env` (fixed upstream in void#1040, not released on 2026-12-05). Go back to a
   caret range, run `pnpm run dev` with `.env` present, and check `/api/health`. Until
   then `pnpm update --latest` would move Void off the pin.
-- **[Agent] Merge template changes** with `pnpm dlx github:KIFFCollective/Pancakes update` (pancakes-update skill) when the stack template moves on.
+- **[Agent] Merge template changes** with
+  `pnpm dlx github:KIFFCollective/Pancakes update` (pancakes-update skill) when the stack
+  template moves on.
 - **[Agent] Recheck Artifacts operations against the first invoice** (after the first
   billed month, which starts 2026-11-12). Compare the billed operation count with
   `bash scripts/b5-usage.sh <month start>`. If they differ, revisit SPEC D8 (FINDINGS
@@ -59,8 +59,8 @@ and new resources.
 - **[Agent] Drop the `@esbuild-kit/core-utils` esbuild override** once drizzle-kit
   stops depending on `@esbuild-kit/esm-loader`. Check at each Void upgrade with
   `pnpm why esbuild`.
-- **[Agent] Rerun `scripts/b2-integration.sh`** after deploys that touch the LFS or  
-  passthrough code, and after Artifacts announces changes (it includes the token  
+- **[Agent] Rerun `scripts/b2-integration.sh`** after deploys that touch the LFS or
+  passthrough code, and after Artifacts announces changes (it includes the token
   contract check from FINDINGS R5).
 
 ## Potential cleanup

@@ -6,10 +6,11 @@ ordinary git commands and never see the split.
 
 Status: v1 released as `v0.1.0` (2026-11-07). Phase 1 research passed the go/no-go gate
 G1 (`docs/FINDINGS.md`, G1), scoped to small teams with operator-managed repos and the
-conditions listed there. v2 is under way in `docs/roadmap/v2.md`: CI and the cost check
-(B5), expired-token handling (B6), the Artifacts binding spike (R7), admin routes for
-repo management (B7) and fork support (B8) are done; the garbage collection design (R8)
-is written and mostly decided; B9 waits for the last open questions (FINDINGS R8).
+conditions listed there. The v2 build milestones in `docs/roadmap/v2.md` are done and
+deployed: CI and the cost check (B5), expired-token handling (B6), admin routes for repo
+management (B7), fork support (B8) and garbage collection (B9, deployed 2026-12-06 in
+report mode). Only P1, a written plan for a custom domain, is still open. Every open
+decision in section 8 is settled.
 
 ## 1. Goal
 
@@ -104,19 +105,21 @@ passthrough does pass Git pack data through the Worker. The amount is bounded by
 Artifacts limit of 64 MiB per push. Cloudflare's edge buffers each request body before
 the Worker runs, so the Workers request body limit also applies: 100 MB on Free and Pro
 plans (checked in R3, where a 60 MiB push passed). LFS file bytes still go directly to
-R2. Accepted for the experiment; revisit at G1.
+R2. Accepted for the experiment, and accepted again at G1 (FINDINGS G1).
 
 ## 4. Stack
 
 Core stack is KIFF Full Stack Cloudflare (`docs/TECH_STACK.md`). Project choices:
 
 - Void native app with `routes/` only. No `pages/`, no Svelte, no client code.
-- No D1 unless the R5 auth decision needs it.
+- No D1. The R5 auth decision (forward and validate the caller's token) needs no
+  database.
 - R2 for LFS objects. Presigned URLs are signed with `aws4fetch` against the S3 API
   domain, because R2 presigned URLs do not work on custom domains and Void's storage
   guide does not offer presigning (checked in R4). aws4fetch `^1.0.20`.
-- Artifacts reached over HTTPS for the passthrough, and through its Workers binding if
-  R5 needs token minting or validation.
+- Artifacts reached over HTTPS for the passthrough, and through the Artifacts REST API
+  with a Cloudflare API token for repo management (D9). The Workers binding is not used,
+  because Void cannot deploy it yet.
 - Workers Paid plan, because Artifacts requires it. This breaks TECH_STACK principle 8
   (free tier); recorded in `docs/DECISIONS.md`.
 - Not taken from the stack template: Svelte pages and `@void/svelte`, `zod`, D1, and
@@ -208,8 +211,10 @@ none exists.
 - Validate namespace and repo names against the Artifacts naming rules (letter or digit
   first, then letters, digits, `.`, `_`, `-`; namespaces 2 to 63 characters; repo names
   capped at 100 by hoard) so keys cannot be abused. Implemented in `server/names.ts`.
-- Upload: if the key exists in R2 with a matching size, return no actions. Otherwise
-  return `upload` (presigned PUT) and `verify`.
+- Upload: if the key exists in R2 with a matching size and is under 13 days old, return
+  no actions. Otherwise return `upload` (a presigned PUT with the signed SHA-256
+  checksum). There is no `verify` action, because R2 enforces the checksum (DECISIONS
+  2026-11-07). The 13 day limit lets garbage collection's 14 day grace hold (B9).
 - Download: if the key is missing, return a per-object error with code 404. Otherwise
   return `download` (presigned GET).
 - Presigned URLs expire after 15 minutes (`expires_in: 900`), chosen in R4.
@@ -250,17 +255,20 @@ These add to `AGENTS.md` and TECH_STACK section 2.
 
 ## 8. Open decisions
 
+All nine decisions below are settled. The "Settled by" column names the milestone, and
+`docs/DECISIONS.md` has the reasoning.
+
 | #   | Decision                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Settled by |
 | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
 | D1  | Can a Void route stream Artifacts Git smart HTTP without breaking Git? Yes (R3).                                                                                                                                                                                                                                                                                                                                                                                                                                      | R3         |
 | D2  | LFS auth: forward and validate the Artifacts token, or mint tokens in the Worker. Decided: forward and validate (option A), 2026-11-07.                                                                                                                                                                                                                                                                                                                                                                               | R5         |
-| D3  | How a user gets one long-lived credential. R5: tokens can live up to a year, minted by the operator.                                                                                                                                                                                                                                                                                                                                                                                                                  | R5         |
-| D4  | How new repos get the seeded `.gitattributes`. Decided: operator script `scripts/create-repo.sh` (R6).                                                                                                                                                                                                                                                                                                                                                                                                                | R6         |
+| D3  | How a user gets one long-lived credential. Decided: one token per repo, minted by the operator, up to a year (R5, B7 token routes).                                                                                                                                                                                                                                                                                                                                                                                   | R5         |
+| D4  | How new repos get the seeded `.gitattributes`. Decided: operator script (R6), then forks of a per-namespace `template` repo through `POST /admin/repos` (B7).                                                                                                                                                                                                                                                                                                                                                         | R6, B7     |
 | D5  | Garbage collection. Decided 2026-12-05: mark and sweep plus orphan sweep over all refs and their reachable history, 14 day grace, upload batch re-uploads objects older than 13 days, move to `.trash/` (also on repo delete) with a 30 day R2 lifecycle rule, `GC_TOKEN` for the GC routes, weekly run on Cloudflare only (recommended: Void cron job plus a Sandbox container running git-lfs). Built in B9 (FINDINGS B9): Void cron plus Sandbox with `enableInternet: true`, weekly, `GC_MODE` (default `report`) | R8 (v2)    |
 | D6  | Admin authentication for `/admin/` routes. Decided: one `ADMIN_TOKEN` secret (32+ characters), Bearer, constant-time compare (B7)                                                                                                                                                                                                                                                                                                                                                                                     | B7 (v2)    |
 | D7  | Fork support. Decided: copy objects to the fork (fork route, and copy-from-parent for forks made elsewhere); no parent lookup (B8)                                                                                                                                                                                                                                                                                                                                                                                    | R7, B8     |
 | D8  | Cache successful access checks briefly? Decided: no, `info/refs` checks produce no Artifacts events (FINDINGS B5)                                                                                                                                                                                                                                                                                                                                                                                                     | B5 (v2)    |
-| D9  | Repo management through the REST API with a Cloudflare API token. Void 1.6.2 to 1.13.0 cannot deploy the binding (FINDINGS R7)                                                                                                                                                                                                                                                                                                                                                                                        | R7 (v2)    |
+| D9  | Repo management. Decided: the REST API with a Cloudflare API token, because Void 1.6.2 to 1.13.0 cannot deploy the binding (FINDINGS R7). Revisit if Void adds it (TODO)                                                                                                                                                                                                                                                                                                                                              | R7 (v2)    |
 
 ## 9. Acceptance criteria for the experiment
 

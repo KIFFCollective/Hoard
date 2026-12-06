@@ -51,7 +51,9 @@ There is no `git lfs track` and no `.lfsconfig` in this flow. Each new repo is c
 with a `.gitattributes` that already lists common large file types, so git-lfs picks
 them up on `git add`. Users have one URL and one credential per repo.
 
-Status: version 0.1.0, the first release, built and tested as an experiment (see `docs/FINDINGS.md`).
+The last tagged release is 0.1.0, the first build of the experiment. The `main` branch
+adds admin routes for repo management, fork support, expired-token handling and garbage
+collection, and that is what this README describes (evidence in `docs/FINDINGS.md`).
 Artifacts itself is in open beta, so do not keep data in hoard that exists nowhere
 else.
 
@@ -125,10 +127,11 @@ File contents never pass through the Worker.
    pnpm exec void secret put GC_TOKEN              # garbage collection route secret, at least 32 characters
    ```
 
-   Generate `ADMIN_TOKEN` and `GC_TOKEN` with `openssl rand -hex 32` (two different values)
-   and keep them somewhere private.
-   Anyone holding it can create and delete every repo. The admin routes stay disabled
-   (`503`) while it is missing or shorter than 32 characters.
+   Generate `ADMIN_TOKEN` and `GC_TOKEN` with `openssl rand -hex 32` (two different
+   values) and keep them somewhere private. Anyone holding `ADMIN_TOKEN` can create and
+   delete every repo. The admin routes stay disabled (`503`) while `ADMIN_TOKEN` is
+   missing or shorter than 32 characters, and the garbage collection routes do the same
+   for `GC_TOKEN`.
 
 4. Deploy.
 
@@ -140,11 +143,15 @@ File contents never pass through the Worker.
    maintainer's values from Infisical. Without Infisical credentials it prints a warning
    and does nothing, so for your own copy it is the same as `pnpm exec void deploy`.
 
+   The first deploy that adds or changes a Durable Object class (the garbage collection
+   container adds one) is refused by the normal deploy. Run
+   `pnpm exec void deploy --platform cloudflare --atomic` once in that case.
+
    hoard is then served at `https://hoard.<your-subdomain>.workers.dev`.
    `void.config.ts` sets `cloudflare.workers_dev: true`. Without it the workers.dev URL
    stays off and every request gets Cloudflare error 1042.
 
-For local development, put the same six values in a `.env` file at the project root
+For local development, put the same seven values in a `.env` file at the project root
 (it is gitignored) and run `pnpm run dev`.
 
 ## Admin routes (operators)
@@ -533,9 +540,10 @@ in CI. The main one is the integration test, which creates and deletes its own r
 PROXY=https://hoard.<your-subdomain>.workers.dev bash scripts/b2-integration.sh
 ```
 
-Project documents are in `docs/`: `SPEC.md` (design), `roadmap/` (milestones),
-`FINDINGS.md` (research and test evidence), `DECISIONS.md`, `TODO.md`, `ISSUES.md` and
-`REFERENCES.md`. Coding agents start with `AGENTS.md`.
+Project documents are in `docs/`: `SPEC.md` (design), `roadmap/` (milestones for v1 and
+v2), `FINDINGS.md` (research and test evidence), `DECISIONS.md`, `TODO.md`, `ISSUES.md`,
+`REFERENCES.md` and `STACK_NOTES.md`. `TECH_STACK.md` comes from the shared stack
+template. Coding agents start with `AGENTS.md`.
 
 ## License
 
