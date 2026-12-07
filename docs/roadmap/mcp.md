@@ -1,7 +1,7 @@
 # Plan: MCP access for agents
 
-Status (2026-12-06): plan only, revised after two operator decisions. Nothing is built.
-The operator reviews this plan and answers section 8 before any step starts.
+Status (2026-12-06): approved by the operator, with section 8 answered. Nothing is built
+yet; M1 is next.
 
 Goal: let coding agents manage hoard repos (list, create, tokens, forks) through MCP,
 without ever seeing `ADMIN_TOKEN` or `GC_TOKEN`, and without being able to lose data.
@@ -39,8 +39,7 @@ Both go into `docs/DECISIONS.md` when step M2 starts.
 - **Tools call `server/services/` directly,** like the admin routes do (TECH_STACK
   principle 6). The MCP route is one more entry point, not a client of hoard's own HTTP
   API.
-- **New dependencies** (the SDK and `zod`) need the operator's go (AGENTS.md); see
-  question 1.
+- **New dependencies** (the SDK and `zod`): approved by the operator (question 1).
 
 ### 2.1 What postarella already learned, and what hoard reuses
 
@@ -85,7 +84,7 @@ Where hoard differs, and why:
   placeholder for in-process `fetch`" fix (postarella STACK_NOTES 2026-12-03:
   `http://worker.local`) are therefore not needed. hoard's cron never calls `/mcp`.
 - **Rate limiting:** postarella relies on Better Auth's limiter with counts in D1. hoard
-  has neither, so it uses the caps in section 4.1 (question 6).
+  has neither, so it uses the caps in section 4.1 (question 6, settled: caps only).
 - **Tool annotations and an `Origin` check:** postarella sets neither. hoard adds both
   because agents get write tools that cost money and there is no consent screen.
 - **Unit tests of the route itself:** postarella tests its services but has no test that
@@ -115,14 +114,15 @@ M5 run tests both against its own route.
   deploy, and cuts off every agent at once.
 - **No OAuth.** Module 8.2's OAuth path needs Better Auth and a database, which hoard
   does not have. The cost: claude.ai and Claude Desktop custom connectors, which expect
-  OAuth, cannot use hoard. CLI agents with header support can. See question 9.
+  OAuth, cannot use hoard. CLI agents with header support can. OAuth waits for the
+  Bouncer kit (question 9, settled).
 - **Per-agent identity.** One shared token means hoard cannot tell agents apart. The
   route reads an optional `X-Hoard-Agent` header and writes it into the log line of
-  every call, as a label only, never as authority. Named tokens per developer are a
-  later option (question 5).
-- **Repo tokens are not accepted on `/mcp` in this plan.** A developer with only a repo
-  token gains little from MCP that `git` does not give, and accepting them would add a
-  second auth path. Read-only repo tools are a later option (question 7).
+  every call, as a label only, never as authority. Per-developer identity may come later
+  from the shared auth kit, not from named hoard tokens (question 5).
+- **Repo tokens are not accepted on `/mcp` until M7.** Accepting them adds a second auth
+  path, so it waits until the agent-token route is proven in M5. M7 then adds read-only
+  metadata tools for repo-token holders (question 7, settled: yes).
 - **Browser requests are refused.** A request with an `Origin` header gets `403`, as the
   MCP spec asks servers to check `Origin`. CLI clients send none; this stops a web page
   from using a token stored in a browser.
@@ -143,17 +143,17 @@ strength:
 4. **An audit line per call** with the tool, namespace, repo, agent label, token fingerprint and
    result, read with `void project logs`. Never the token.
 
-| Tool               | Service it calls              | Kind                                    | Annotations | Limits (section 4.1)                  |
-| ------------------ | ----------------------------- | --------------------------------------- | ----------- | ------------------------------------- |
-| `list_repos`       | new list service (M1)         | read                                    | read-only   | allowed namespaces, page size 100     |
-| `list_tokens`      | token list (existing)         | read                                    | read-only   | allowed namespaces                    |
-| `gc_status`        | GC repo list (existing)       | read                                    | read-only   | allowed namespaces only in the answer |
-| `gc_last_report`   | weekly summary (M6, optional) | read                                    | read-only   | allowed namespaces only in the answer |
-| `create_repo`      | create (existing)             | write                                   | none        | namespace, TTL cap, daily create cap  |
-| `mint_token`       | mint (existing)               | write                                   | none        | namespace, TTL cap, active token cap  |
-| `revoke_token`     | revoke (existing)             | write, recoverable by minting a new one | destructive | namespace                             |
-| `fork_repo`        | fork (existing)               | write, costs R2 storage and Class A ops | none        | namespace, TTL cap, daily create cap  |
-| `copy_from_parent` | copy (existing)               | write, idempotent                       | idempotent  | namespace                             |
+| Tool               | Service it calls        | Kind                                    | Annotations | Limits (section 4.1)                  |
+| ------------------ | ----------------------- | --------------------------------------- | ----------- | ------------------------------------- |
+| `list_repos`       | new list service (M1)   | read                                    | read-only   | allowed namespaces, page size 100     |
+| `list_tokens`      | token list (existing)   | read                                    | read-only   | allowed namespaces                    |
+| `gc_status`        | GC repo list (existing) | read                                    | read-only   | allowed namespaces only in the answer |
+| `gc_last_report`   | weekly summary (M6)     | read                                    | read-only   | allowed namespaces only in the answer |
+| `create_repo`      | create (existing)       | write                                   | none        | namespace, TTL cap, daily create cap  |
+| `mint_token`       | mint (existing)         | write                                   | none        | namespace, TTL cap, active token cap  |
+| `revoke_token`     | revoke (existing)       | write, recoverable by minting a new one | destructive | namespace                             |
+| `fork_repo`        | fork (existing)         | write, costs R2 storage and Class A ops | none        | namespace, TTL cap, daily create cap  |
+| `copy_from_parent` | copy (existing)         | write, idempotent                       | idempotent  | namespace                             |
 
 ### 4.1 Limits
 
@@ -183,7 +183,8 @@ strength:
   `reference/config.md`, 2026-12-06; VERIFY in step M3). A WAF rate-limiting rule needs
   a zone, which arrives with the custom domain (P1). Until then the daily create cap,
   the token caps and token rotation are the brakes. A KV or Durable Object counter is
-  possible but is a persistent resource and needs the operator's go (question 6).
+  possible but is a persistent resource; the operator chose not to add one now
+  (question 6).
 - **Artifacts:** `list_repos`, create, fork and mint each cost operations ($0.15 per
   1,000 beyond the free 10,000). The create cap adds one list call per create or fork.
 - **R2:** a fork copies up to 1,000 LFS objects per call (Class A operations) and stores
@@ -219,40 +220,42 @@ strength:
 | M3   | `routes/mcp.ts`: SDK dependency, stateless handler, auth, `Origin` and body checks, audit line, read-only tools. Unit tests. README section "Agents (MCP)" with client setup                | with go-ahead              |
 | M4   | Write tools with annotations, through the policy. Unit tests for every limit                                                                                                                | with go-ahead              |
 | M5   | `scripts/mcp-integration.ts`, live run in a `lfsx-test-` namespace, evidence in FINDINGS, client setup checked for each client type                                                         | operator present           |
-| M6   | Optional: the weekly GC run saves a small JSON summary in R2 under `.gc/`, and `gc_last_report` reads it                                                                                    | with go-ahead              |
-| M7   | Optional, later: read-only tools for repo-token holders, or named agent tokens, if questions 5 or 7 say so                                                                                  | separate decision          |
+| M6   | The weekly GC run saves a small JSON summary in R2 under `.gc/`, and `gc_last_report` reads it (question 8)                                                                                 | with go-ahead              |
+| M7   | Read-only metadata tools (repo info, token expiry, LFS usage) on `/mcp` for repo-token holders, scoped to their one repo (question 7)                                                       | with go-ahead              |
 
 M1 and M2 are useful without MCP and can merge first. M3 depends on M1 and M2, M4 on M3,
-M5 on M4. Each step runs `pnpm run check` and keeps CI green.
+M5 on M4, M6 and M7 on M5. Each step runs `pnpm run check` and keeps CI green.
 
-## 8. Open questions (each with the recommended default)
+## 8. Questions, settled by the operator
 
-1. **New dependencies:** may hoard add exactly `@modelcontextprotocol/server` and `zod`,
-   the pair postarella runs in production? (Whether `zod` is needed is now settled: the
-   SDK depends on it.) Default: yes, latest that pnpm's release age allows, recorded in
-   DECISIONS.
-2. **Namespaces:** which namespaces go in `AGENT_NAMESPACES`? Default: one team
-   namespace to start, plus the `lfsx-test-` namespace for M5.
-3. **Token lifetime:** default and maximum for agent-minted repo tokens? Default: 1 day
-   and 7 days.
-4. **Write tokens:** may agents mint `write` tokens for any repo in their namespaces, or
-   only `read`? Default: both, under the TTL cap and the cap of 5 active tokens per repo.
-5. **Identity:** one shared `AGENT_ADMIN_TOKEN` with a self-declared `X-Hoard-Agent`
-   label, or one named token per developer? Default: one shared token now; named tokens
-   (M7) when more than about five developers use it.
-6. **Rate limiting:** are the daily create cap (10 per namespace per day) and token caps
-   enough until the custom domain allows a WAF rule, or should hoard add a KV counter
-   now? Default: the caps only; no new resource.
-7. **Repo-token tools:** should developers with only a repo token get read-only tools
-   (repo info, token expiry, LFS usage)? Default: not now; revisit after M5.
-8. **GC summary:** build M6 so agents can read the last GC report? Default: yes, after
-   M5, since `void project logs` is not reachable by agents.
-9. **OAuth clients:** do claude.ai or Claude Desktop connectors need to reach hoard?
-   Default: no; CLI agents with header auth only. Postarella shows what OAuth costs on
-   Void (section 2.1); if it is ever wanted, the planned Bouncer kit (module 8.7) is the
-   better route than adding Better Auth to hoard, and is its own plan.
-10. **`revoke_token` for agents:** expose it? Default: yes, marked destructive; a
-    wrongly revoked token is fixed by minting a new one.
+The operator approved the plan and answered each question as a review comment on PR #10
+(2026-12-06). Each answer is quoted, then what it means for the build.
+
+1. **New dependencies:** may hoard add exactly `@modelcontextprotocol/server` and `zod`?
+   **Settled: "Yes".** Latest that pnpm's release age allows, recorded in DECISIONS in M3.
+2. **Namespaces:** which namespaces go in `AGENT_NAMESPACES`? **Settled: "Yes just some
+   sane defaults are fine".** One team namespace to start, plus a `lfsx-test-` namespace
+   for M5. The exact names are set with the deploy go-ahead.
+3. **Token lifetime:** default and maximum for agent-minted repo tokens? **Settled:
+   "Yup!".** 1 day default, 7 days maximum.
+4. **Write tokens:** may agents mint `write` tokens, or only `read`? **Settled: "They may
+   mint both yes".** Both, under the TTL cap and the cap of 5 active tokens per repo.
+5. **Identity:** one shared token or one per developer? **Settled: "For now one token.
+   Later we may integrate the Auth Kit."** One shared `AGENT_ADMIN_TOKEN` with the
+   `X-Hoard-Agent` label. Named tokens are dropped from M7; per-developer identity, if it
+   comes, comes from the shared auth kit (Bouncer, module 8.7) as its own plan.
+6. **Rate limiting:** caps only, or a KV counter now? **Settled: "No new rate limiting
+   handling for now correct".** The caps in 4.1 only; no new resource.
+7. **Repo-token tools:** read-only tools for developers with only a repo token? **Settled:
+   "Yes meta-data is fine".** Yes, read-only metadata tools (repo info, token expiry, LFS
+   usage) for repo-token holders. They stay in M7, after M5, so the agent-token route is
+   proven first and the second auth path is added on its own.
+8. **GC summary:** build M6? **Settled: "After M5".** Yes, M6 after M5.
+9. **OAuth clients:** do claude.ai or Claude Desktop connectors need hoard? **Settled:
+   "Wait for bouncer yes".** No OAuth now; CLI agents with header auth only. OAuth comes
+   later through the Bouncer kit, as its own plan.
+10. **`revoke_token` for agents:** expose it? **Settled: "Yes".** Exposed, marked
+    destructive.
 
 ## Sources
 
