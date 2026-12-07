@@ -22,9 +22,11 @@
 console.error(`GC failed: ${error}`);
 
 // After (safe):
-const status = error.response?.status ?? 'unknown';
+const status = error.response?.status ?? "unknown";
 const body = error.response?.body;
-console.error(`GC failed: status=${status}${body ? ', details=' + JSON.stringify(body).slice(0, 200) : ''}`);
+console.error(
+  `GC failed: status=${status}${body ? ", details=" + JSON.stringify(body).slice(0, 200) : ""}`,
+);
 ```
 
 ---
@@ -62,7 +64,7 @@ While `INFISICAL_API_URL` is a sensitive configuration value that should be prot
 **Suggested fix:** Validate that `INFISICAL_API_URL` resolves to the expected Infisical host (e.g., `api.unified.ai` or the organization's self-hosted Infisical domain). Reject any URL outside the expected domain with a clear error message before making any API calls.
 
 ```typescript
-const allowedHosts = ['api.unified.ai', 'infisical.example.com'];
+const allowedHosts = ["api.unified.ai", "infisical.example.com"];
 const url = new URL(INFISICAL_API_URL);
 if (!allowedHosts.includes(url.hostname)) {
   console.error(`ERROR: INFISICAL_API_URL hostname '${url.hostname}' not in allowed list`);
@@ -76,23 +78,23 @@ if (!allowedHosts.includes(url.hostname)) {
 
 The following controls were reviewed and found to be implemented correctly:
 
-| # | Item | File | Notes |
-|---|------|------|-------|
-| 1 | Token never logged or echoed | `scripts/secrets.mjs` | Infisical tokens are read from env, used in `Authorization` header, never logged |
-| 2 | Input validation on repo names | `scripts/create-repo.sh` | Repo names validated against `^[a-zA-Z0-9_-]+$` regex before use |
-| 3 | Input validation on namespace | `scripts/create-repo.sh` | Namespace validated against `^[a-zA-Z0-9_-]+$` before construction |
-| 4 | GC policy respects `GC_MODE` | `scripts/gc.ts` | Reads `GC_MODE` env var, defaults to `disabled` if unset |
-| 5 | No shell injection in gc-mark.sh | `scripts/gc-mark.sh` | All variables quoted, no `eval`, no unquoted variable expansion in command positions |
-| 6 | Presigned URL expiration reasonable | `scripts/gc.ts` | URL expiration set to 5 minutes, consistent with LFS streaming requirements |
-| 7 | secrets.mjs requires explicit subcommand | `scripts/secrets.mjs` | No default action; requires `adopt`, `status`, `gen`, or `update` subcommand |
-| 8 | secrets gen generates cryptographically random tokens | `scripts/secrets.mjs` | Uses `crypto.randomBytes(32).toString('hex')` |
-| 9 | secrets adopt validates existing Infisical values | `scripts/secrets.mjs` | Validates that the secret name exists in Infisical before adopting |
-| 10 | File permissions on .env | `scripts/secrets.mjs` | `.env` file is gitignored; written with restrictive permissions (implicit via Node.js `fs.writeFileSync`) |
-| 11 | No hardcoded credentials | All files | No secret values embedded; all secrets come from environment variables |
-| 12 | Package.json has no postinstall scripts | `package.json` | No `postinstall`, `preinstall`, or `prepare` scripts that could execute arbitrary code |
-| 13 | pnpm overrides are explicit | `pnpm-workspace.yaml` | Overrides use `only:` and `default:` with explicit version pinning where needed |
-| 14 | create-repo.sh validates HTTP response | `scripts/create-repo.sh` | Checks HTTP status code before proceeding with repo creation |
-| 15 | GC script uses idempotent operations | `scripts/gc.ts` | GC operations (mark, prune) are idempotent; re-running is safe |
+| #   | Item                                                  | File                     | Notes                                                                                                     |
+| --- | ----------------------------------------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------- |
+| 1   | Token never logged or echoed                          | `scripts/secrets.mjs`    | Infisical tokens are read from env, used in `Authorization` header, never logged                          |
+| 2   | Input validation on repo names                        | `scripts/create-repo.sh` | Repo names validated against `^[a-zA-Z0-9_-]+$` regex before use                                          |
+| 3   | Input validation on namespace                         | `scripts/create-repo.sh` | Namespace validated against `^[a-zA-Z0-9_-]+$` before construction                                        |
+| 4   | GC policy respects `GC_MODE`                          | `scripts/gc.ts`          | Reads `GC_MODE` env var, defaults to `disabled` if unset                                                  |
+| 5   | No shell injection in gc-mark.sh                      | `scripts/gc-mark.sh`     | All variables quoted, no `eval`, no unquoted variable expansion in command positions                      |
+| 6   | Presigned URL expiration reasonable                   | `scripts/gc.ts`          | URL expiration set to 5 minutes, consistent with LFS streaming requirements                               |
+| 7   | secrets.mjs requires explicit subcommand              | `scripts/secrets.mjs`    | No default action; requires `adopt`, `status`, `gen`, or `update` subcommand                              |
+| 8   | secrets gen generates cryptographically random tokens | `scripts/secrets.mjs`    | Uses `crypto.randomBytes(32).toString('hex')`                                                             |
+| 9   | secrets adopt validates existing Infisical values     | `scripts/secrets.mjs`    | Validates that the secret name exists in Infisical before adopting                                        |
+| 10  | File permissions on .env                              | `scripts/secrets.mjs`    | `.env` file is gitignored; written with restrictive permissions (implicit via Node.js `fs.writeFileSync`) |
+| 11  | No hardcoded credentials                              | All files                | No secret values embedded; all secrets come from environment variables                                    |
+| 12  | Package.json has no postinstall scripts               | `package.json`           | No `postinstall`, `preinstall`, or `prepare` scripts that could execute arbitrary code                    |
+| 13  | pnpm overrides are explicit                           | `pnpm-workspace.yaml`    | Overrides use `only:` and `default:` with explicit version pinning where needed                           |
+| 14  | create-repo.sh validates HTTP response                | `scripts/create-repo.sh` | Checks HTTP status code before proceeding with repo creation                                              |
+| 15  | GC script uses idempotent operations                  | `scripts/gc.ts`          | GC operations (mark, prune) are idempotent; re-running is safe                                            |
 
 ---
 

@@ -9,6 +9,7 @@
 ## Findings
 
 ### F2-1 — Batch size 1000 objects enables R2 DoS amplification
+
 - **Severity:** Medium
 - **File:** `server/services/lfs.ts:24`
 - **Attacker requirements:** Read or write access to any repo (valid Artifacts token).
@@ -17,14 +18,16 @@
 - **Impact:** Denial of service against R2 (cost amplification, potential rate-limit triggers).
 
 ### F2-2 — Download errors leak object existence and size information
+
 - **Severity:** Low
 - **File:** `server/services/lfs.ts:127, 129`
 - **Attacker requirements:** Read access to any repo (valid Artifacts token with read scope).
-- **Description:** The download response distinguishes three cases: object missing (404 with `"Object does not exist"`), size mismatch (422 with `"Object size does not match"`), and object present (200 with presigned URL). An attacker can enumerate which OIDs exist in a repo and learn their exact sizes by observing which responses they receive. This is inherent to the LFS protocol design (git-lfs *must* know which objects exist to know what to download), but the error messages are more specific than necessary.
+- **Description:** The download response distinguishes three cases: object missing (404 with `"Object does not exist"`), size mismatch (422 with `"Object size does not match"`), and object present (200 with presigned URL). An attacker can enumerate which OIDs exist in a repo and learn their exact sizes by observing which responses they receive. This is inherent to the LFS protocol design (git-lfs _must_ know which objects exist to know what to download), but the error messages are more specific than necessary.
 - **Suggested fix:** Consider returning the same 404 response for both missing objects and size mismatches (or a generic message) to reduce information leakage. However, this may break some git-lfs clients that rely on the distinction.
 - **Impact:** Information disclosure (object enumeration, size fingerprinting).
 
 ### F2-3 — Presigned PUT URL valid for 15 minutes
+
 - **Severity:** Low
 - **File:** `server/services/presign.ts:10`
 - **Attacker requirements:** Network interception or log access to obtain a presigned URL.
@@ -33,6 +36,7 @@
 - **Impact:** If a presigned PUT URL is leaked, an attacker can upload content to that key within the 15-minute window.
 
 ### F2-4 — Authorization header forwarded to Artifacts without redaction
+
 - **Severity:** Low
 - **File:** `server/services/artifacts-access.ts:49-50`
 - **Attacker requirements:** Any valid token (to trigger the access check).
@@ -41,6 +45,7 @@
 - **Impact:** Potential credential exposure if Artifacts logs Authorization headers.
 
 ### F2-5 — No rate limiting on batch endpoint
+
 - **Severity:** Low
 - **File:** `server/services/lfs.ts:192-232`
 - **Attacker requirements:** Any valid token (read or write scope).

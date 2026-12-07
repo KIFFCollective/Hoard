@@ -16,6 +16,7 @@
   - `gc-run.ts` line 165 (inside `logReport`): the `failure` field from `SweepReport` is logged as part of the per-repo JSON line.
 
   R2 API errors can include request IDs, internal endpoint addresses, and other infrastructure metadata.
+
 - **Exploit scenario:** An authenticated caller triggers a sweep on a repo whose objects are locked or in a state that causes R2 to return an error. The subsequent log line reveals internal R2 error details.
 - **Suggested fix:** Sanitise the error message before storing it in `report.failure` — strip or truncate request IDs and endpoint URLs. Alternatively, map known R2 error codes to generic messages.
 

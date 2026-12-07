@@ -9,19 +9,19 @@ assumption there and run `python cost-estimate.py` to get every table again.
 
 Typical activity (the headline table):
 
-| typical      |  1 TB |  10 TB | 100 TB |
-| ------------ | ----: | -----: | -----: |
-| 100 repos    |   $23 |   $158 | $1,508 |
-| 1,000 repos  |   $69 |   $204 | $1,554 |
-| 10,000 repos |  $537 |   $672 | $2,022 |
+| typical      | 1 TB | 10 TB | 100 TB |
+| ------------ | ---: | ----: | -----: |
+| 100 repos    |  $23 |  $158 | $1,508 |
+| 1,000 repos  |  $69 |  $204 | $1,554 |
+| 10,000 repos | $537 |  $672 | $2,022 |
 
 Low and heavy activity (same storage, different per-repo traffic, section 3):
 
-| low          |  1 TB | 10 TB | 100 TB |
-| ------------ | ----: | ----: | -----: |
-| 100 repos    |   $20 |  $155 | $1,505 |
-| 1,000 repos  |   $28 |  $163 | $1,513 |
-| 10,000 repos |  $127 |  $262 | $1,612 |
+| low          | 1 TB | 10 TB | 100 TB |
+| ------------ | ---: | ----: | -----: |
+| 100 repos    |  $20 |  $155 | $1,505 |
+| 1,000 repos  |  $28 |  $163 | $1,513 |
+| 10,000 repos | $127 |  $262 | $1,612 |
 
 | heavy        |   1 TB |  10 TB | 100 TB |
 | ------------ | -----: | -----: | -----: |
@@ -37,45 +37,45 @@ CPU above the Workers Paid allowance.
 
 ### Typical
 
-| Repos |  TB | Base  | R2 storage | R2 Class A | R2 Class B | Workers usage | Artifacts ops | Artifacts storage | GC     | Total      | Largest line      |
-| ----: | --: | ----: | ---------: | ---------: | ---------: | ------------: | ------------: | ----------------: | -----: | ---------: | ----------------- |
-|   100 |   1 | $5.00 |     $15.45 |      $0.00 |      $0.00 |         $0.00 |         $0.39 |             $2.00 |  $0.00 |     $22.84 | R2 storage        |
-|   100 |  10 | $5.00 |       $150 |      $0.00 |      $0.00 |         $0.00 |         $0.39 |             $2.00 |  $0.00 |       $158 | R2 storage        |
-|   100 | 100 | $5.00 |     $1,500 |      $0.00 |      $0.00 |         $0.00 |         $0.39 |             $2.00 |  $0.00 |     $1,508 | R2 storage        |
-| 1,000 |   1 | $5.00 |     $20.85 |      $0.00 |      $0.00 |         $0.00 |        $17.41 |            $24.50 |  $1.30 |     $69.05 | Artifacts storage |
-| 1,000 |  10 | $5.00 |       $156 |      $0.00 |      $0.00 |         $0.00 |        $17.41 |            $24.50 |  $1.30 |       $204 | R2 storage        |
-| 1,000 | 100 | $5.00 |     $1,506 |      $0.00 |      $0.00 |         $0.00 |        $17.41 |            $24.50 |  $1.30 |     $1,554 | R2 storage        |
-| 10,000 |  1 | $5.00 |     $74.85 |      $0.00 |      $0.36 |         $0.00 |          $188 |              $250 | $19.50 |       $537 | Artifacts storage |
-| 10,000 | 10 | $5.00 |       $210 |      $0.00 |      $0.36 |         $0.00 |          $188 |              $250 | $19.50 |       $672 | Artifacts storage |
-| 10,000 | 100 | $5.00 |    $1,560 |      $0.00 |      $0.36 |         $0.00 |          $188 |              $250 | $19.50 |     $2,022 | R2 storage        |
+|  Repos |  TB |  Base | R2 storage | R2 Class A | R2 Class B | Workers usage | Artifacts ops | Artifacts storage |     GC |  Total | Largest line      |
+| -----: | --: | ----: | ---------: | ---------: | ---------: | ------------: | ------------: | ----------------: | -----: | -----: | ----------------- |
+|    100 |   1 | $5.00 |     $15.45 |      $0.00 |      $0.00 |         $0.00 |         $0.39 |             $2.00 |  $0.00 | $22.84 | R2 storage        |
+|    100 |  10 | $5.00 |       $150 |      $0.00 |      $0.00 |         $0.00 |         $0.39 |             $2.00 |  $0.00 |   $158 | R2 storage        |
+|    100 | 100 | $5.00 |     $1,500 |      $0.00 |      $0.00 |         $0.00 |         $0.39 |             $2.00 |  $0.00 | $1,508 | R2 storage        |
+|  1,000 |   1 | $5.00 |     $20.85 |      $0.00 |      $0.00 |         $0.00 |        $17.41 |            $24.50 |  $1.30 | $69.05 | Artifacts storage |
+|  1,000 |  10 | $5.00 |       $156 |      $0.00 |      $0.00 |         $0.00 |        $17.41 |            $24.50 |  $1.30 |   $204 | R2 storage        |
+|  1,000 | 100 | $5.00 |     $1,506 |      $0.00 |      $0.00 |         $0.00 |        $17.41 |            $24.50 |  $1.30 | $1,554 | R2 storage        |
+| 10,000 |   1 | $5.00 |     $74.85 |      $0.00 |      $0.36 |         $0.00 |          $188 |              $250 | $19.50 |   $537 | Artifacts storage |
+| 10,000 |  10 | $5.00 |       $210 |      $0.00 |      $0.36 |         $0.00 |          $188 |              $250 | $19.50 |   $672 | Artifacts storage |
+| 10,000 | 100 | $5.00 |     $1,560 |      $0.00 |      $0.36 |         $0.00 |          $188 |              $250 | $19.50 | $2,022 | R2 storage        |
 
 ### Low
 
-| Repos |  TB | Base  | R2 storage | R2 Class A | R2 Class B | Workers usage | Artifacts ops | Artifacts storage | GC    | Total  | Largest line      |
-| ----: | --: | ----: | ---------: | ---------: | ---------: | ------------: | ------------: | ----------------: | ----: | -----: | ----------------- |
-|   100 |   1 | $5.00 |     $14.91 |      $0.00 |      $0.00 |         $0.00 |         $0.00 |             $0.00 | $0.00 | $19.91 | R2 storage        |
-|   100 |  10 | $5.00 |       $150 |      $0.00 |      $0.00 |         $0.00 |         $0.00 |             $0.00 | $0.00 |   $155 | R2 storage        |
-|   100 | 100 | $5.00 |     $1,500 |      $0.00 |      $0.00 |         $0.00 |         $0.00 |             $0.00 | $0.00 | $1,505 | R2 storage        |
-| 1,000 |   1 | $5.00 |     $15.45 |      $0.00 |      $0.00 |         $0.00 |         $2.92 |             $4.50 | $0.30 | $28.17 | R2 storage        |
-| 1,000 |  10 | $5.00 |       $150 |      $0.00 |      $0.00 |         $0.00 |         $2.92 |             $4.50 | $0.30 |   $163 | R2 storage        |
-| 1,000 | 100 | $5.00 |     $1,500 |      $0.00 |      $0.00 |         $0.00 |         $2.92 |             $4.50 | $0.30 | $1,513 | R2 storage        |
-| 10,000 |  1 | $5.00 |     $20.85 |      $0.00 |      $0.00 |         $0.00 |        $42.66 |            $49.50 | $9.39 |   $127 | Artifacts storage |
-| 10,000 | 10 | $5.00 |       $156 |      $0.00 |      $0.00 |         $0.00 |        $42.66 |            $49.50 | $9.39 |   $262 | R2 storage        |
-| 10,000 | 100 | $5.00 |    $1,506 |      $0.00 |      $0.00 |         $0.00 |        $42.66 |            $49.50 | $9.39 | $1,612 | R2 storage        |
+|  Repos |  TB |  Base | R2 storage | R2 Class A | R2 Class B | Workers usage | Artifacts ops | Artifacts storage |    GC |  Total | Largest line      |
+| -----: | --: | ----: | ---------: | ---------: | ---------: | ------------: | ------------: | ----------------: | ----: | -----: | ----------------- |
+|    100 |   1 | $5.00 |     $14.91 |      $0.00 |      $0.00 |         $0.00 |         $0.00 |             $0.00 | $0.00 | $19.91 | R2 storage        |
+|    100 |  10 | $5.00 |       $150 |      $0.00 |      $0.00 |         $0.00 |         $0.00 |             $0.00 | $0.00 |   $155 | R2 storage        |
+|    100 | 100 | $5.00 |     $1,500 |      $0.00 |      $0.00 |         $0.00 |         $0.00 |             $0.00 | $0.00 | $1,505 | R2 storage        |
+|  1,000 |   1 | $5.00 |     $15.45 |      $0.00 |      $0.00 |         $0.00 |         $2.92 |             $4.50 | $0.30 | $28.17 | R2 storage        |
+|  1,000 |  10 | $5.00 |       $150 |      $0.00 |      $0.00 |         $0.00 |         $2.92 |             $4.50 | $0.30 |   $163 | R2 storage        |
+|  1,000 | 100 | $5.00 |     $1,500 |      $0.00 |      $0.00 |         $0.00 |         $2.92 |             $4.50 | $0.30 | $1,513 | R2 storage        |
+| 10,000 |   1 | $5.00 |     $20.85 |      $0.00 |      $0.00 |         $0.00 |        $42.66 |            $49.50 | $9.39 |   $127 | Artifacts storage |
+| 10,000 |  10 | $5.00 |       $156 |      $0.00 |      $0.00 |         $0.00 |        $42.66 |            $49.50 | $9.39 |   $262 | R2 storage        |
+| 10,000 | 100 | $5.00 |     $1,506 |      $0.00 |      $0.00 |         $0.00 |        $42.66 |            $49.50 | $9.39 | $1,612 | R2 storage        |
 
 ### Heavy
 
-| Repos |  TB | Base  | R2 storage | R2 Class A | R2 Class B | Workers usage | Artifacts ops | Artifacts storage | GC     | Total  | Largest line  |
-| ----: | --: | ----: | ---------: | ---------: | ---------: | ------------: | ------------: | ----------------: | -----: | -----: | ------------- |
-|   100 |   1 | $5.00 |     $22.35 |      $0.00 |      $0.00 |         $0.00 |        $15.38 |             $9.50 |  $0.00 | $52.23 | R2 storage    |
-|   100 |  10 | $5.00 |       $157 |      $0.00 |      $0.00 |         $0.00 |        $15.38 |             $9.50 |  $0.00 |   $187 | R2 storage    |
-|   100 | 100 | $5.00 |     $1,507 |      $0.00 |      $0.00 |         $0.00 |        $15.38 |             $9.50 |  $0.00 | $1,537 | R2 storage    |
-| 1,000 |   1 | $5.00 |     $89.85 |      $0.00 |      $3.96 |         $0.00 |          $167 |            $99.50 |  $5.34 |   $371 | Artifacts ops |
-| 1,000 |  10 | $5.00 |       $225 |      $0.00 |      $3.96 |         $0.00 |          $167 |            $99.50 |  $5.34 |   $506 | R2 storage    |
-| 1,000 | 100 | $5.00 |     $1,575 |      $0.00 |      $3.96 |         $0.00 |          $167 |            $99.50 |  $5.34 | $1,856 | R2 storage    |
-| 10,000 |  1 | $5.00 |      $765 |     $27.00 |     $70.56 |        $14.00 |        $1,686 |            $1,000 | $72.46 | $3,640 | Artifacts ops |
-| 10,000 | 10 | $5.00 |      $900 |     $27.00 |     $70.56 |        $14.00 |        $1,686 |            $1,000 | $72.46 | $3,775 | Artifacts ops |
-| 10,000 | 100 | $5.00 |   $2,250 |     $27.00 |     $70.56 |        $14.00 |        $1,686 |            $1,000 | $72.46 | $5,125 | R2 storage    |
+|  Repos |  TB |  Base | R2 storage | R2 Class A | R2 Class B | Workers usage | Artifacts ops | Artifacts storage |     GC |  Total | Largest line  |
+| -----: | --: | ----: | ---------: | ---------: | ---------: | ------------: | ------------: | ----------------: | -----: | -----: | ------------- |
+|    100 |   1 | $5.00 |     $22.35 |      $0.00 |      $0.00 |         $0.00 |        $15.38 |             $9.50 |  $0.00 | $52.23 | R2 storage    |
+|    100 |  10 | $5.00 |       $157 |      $0.00 |      $0.00 |         $0.00 |        $15.38 |             $9.50 |  $0.00 |   $187 | R2 storage    |
+|    100 | 100 | $5.00 |     $1,507 |      $0.00 |      $0.00 |         $0.00 |        $15.38 |             $9.50 |  $0.00 | $1,537 | R2 storage    |
+|  1,000 |   1 | $5.00 |     $89.85 |      $0.00 |      $3.96 |         $0.00 |          $167 |            $99.50 |  $5.34 |   $371 | Artifacts ops |
+|  1,000 |  10 | $5.00 |       $225 |      $0.00 |      $3.96 |         $0.00 |          $167 |            $99.50 |  $5.34 |   $506 | R2 storage    |
+|  1,000 | 100 | $5.00 |     $1,575 |      $0.00 |      $3.96 |         $0.00 |          $167 |            $99.50 |  $5.34 | $1,856 | R2 storage    |
+| 10,000 |   1 | $5.00 |       $765 |     $27.00 |     $70.56 |        $14.00 |        $1,686 |            $1,000 | $72.46 | $3,640 | Artifacts ops |
+| 10,000 |  10 | $5.00 |       $900 |     $27.00 |     $70.56 |        $14.00 |        $1,686 |            $1,000 | $72.46 | $3,775 | Artifacts ops |
+| 10,000 | 100 | $5.00 |     $2,250 |     $27.00 |     $70.56 |        $14.00 |        $1,686 |            $1,000 | $72.46 | $5,125 | R2 storage    |
 
 R2 storage in a cell is the scenario's stored TB plus the `.trash/` copies of objects GC moved
 that month (section 4, "trash"). In the heavy 10,000 repo rows the trash is about 50 TB, so R2
@@ -83,7 +83,7 @@ storage is well above $15 per TB there.
 
 ### Monthly volumes behind the numbers (at 10 TB; only GC list calls change with TB)
 
-| Profile | Repos  | Worker requests | Artifacts ops (GC part) | Artifacts git GB | R2 Class A | R2 Class B  | GC container-hours | LFS uploaded TB | LFS downloaded TB |
+| Profile |  Repos | Worker requests | Artifacts ops (GC part) | Artifacts git GB | R2 Class A |  R2 Class B | GC container-hours | LFS uploaded TB | LFS downloaded TB |
 | ------- | -----: | --------------: | ----------------------: | ---------------: | ---------: | ----------: | -----------------: | --------------: | ----------------: |
 | low     |    100 |           9,600 |             2,944 (524) |                1 |      1,347 |       8,480 |                  4 |            0.02 |               0.2 |
 | low     |  1,000 |          96,000 |          29,443 (5,243) |               10 |      9,133 |      84,800 |                 36 |            0.20 |               2.0 |
@@ -144,15 +144,15 @@ $15 per month for each TB that stays.
 
 ### Per repo, per month, by profile
 
-| Assumption                                   | Low   | Typical | Heavy | Why                                                                  |
-| -------------------------------------------- | ----: | ------: | ----: | -------------------------------------------------------------------- |
-| Pushes                                       |     4 |      20 |   100 | One person weekly; a small team daily; a busy team                   |
-| Pulls (clones and fetches that get a pack)   |    20 |     100 | 1,000 | Heavy assumes CI cloning on every job                                |
-| New LFS objects uploaded per push            |     1 |       2 |     5 | Most pushes change code; some change assets                          |
-| LFS objects downloaded per pull              |     2 |       5 |    10 | git-lfs downloads only what the checkout lacks; CI starts empty      |
-| Git repo size in Artifacts (pointers + code) | 10 MB |   50 MB | 200 MB | Pointer files are about 130 bytes; size is mostly code and history  |
-| GC container minutes per repo per run        |   0.5 |       1 |     3 | R8 estimate of 1 minute for a mirror clone and `ls-files`           |
-| Repo tokens minted                           |     1 |       4 |   100 | Heavy assumes a token per CI pipeline                                |
+| Assumption                                   |   Low | Typical |  Heavy | Why                                                                |
+| -------------------------------------------- | ----: | ------: | -----: | ------------------------------------------------------------------ |
+| Pushes                                       |     4 |      20 |    100 | One person weekly; a small team daily; a busy team                 |
+| Pulls (clones and fetches that get a pack)   |    20 |     100 |  1,000 | Heavy assumes CI cloning on every job                              |
+| New LFS objects uploaded per push            |     1 |       2 |      5 | Most pushes change code; some change assets                        |
+| LFS objects downloaded per pull              |     2 |       5 |     10 | git-lfs downloads only what the checkout lacks; CI starts empty    |
+| Git repo size in Artifacts (pointers + code) | 10 MB |   50 MB | 200 MB | Pointer files are about 130 bytes; size is mostly code and history |
+| GC container minutes per repo per run        |   0.5 |       1 |      3 | R8 estimate of 1 minute for a mirror clone and `ls-files`          |
+| Repo tokens minted                           |     1 |       4 |    100 | Heavy assumes a token per CI pipeline                              |
 
 ### Shared assumptions
 
@@ -216,17 +216,17 @@ Total       = sum of the above
 
 ### Break points (where each line starts to cost money)
 
-| Free allowance (per month, per account)   | Typical: repos | Low: repos | Heavy: repos | Price after                         |
-| ----------------------------------------- | -------------: | ---------: | -----------: | ----------------------------------- |
-| Artifacts 1 GB storage                    |             20 |        100 |            5 | $0.50 per GB-month                  |
-| Artifacts 10,000 operations               |             80 |        340 |            9 | $0.15 per 1,000                     |
-| Containers 25 GiB-h / 375 vCPU-min        |            350 |        700 |          115 | per second (see formulas)           |
-| R2 1M Class A                             |         19,000 |    110,000 |        1,650 | $4.50 per million                   |
-| R2 10M Class B                            |          9,500 |    118,000 |          485 | $0.36 per million                   |
-| Workers 10M requests                      |         20,800 |    104,000 |        2,270 | $0.30 per million                   |
-| Durable Objects 400,000 GB-s              |         12,000 |     24,000 |        4,000 | $12.50 per million GB-s (rounded up) |
-| R2 10 GB storage                          |  any scenario here (1 TB and up)        ||| $0.015 per GB-month                 |
-| GC capacity as built (about 10 repos/week) |            10 |         20 |            3 | Design change, not money            |
+| Free allowance (per month, per account)    |                  Typical: repos | Low: repos | Heavy: repos | Price after                          |
+| ------------------------------------------ | ------------------------------: | ---------: | -----------: | ------------------------------------ |
+| Artifacts 1 GB storage                     |                              20 |        100 |            5 | $0.50 per GB-month                   |
+| Artifacts 10,000 operations                |                              80 |        340 |            9 | $0.15 per 1,000                      |
+| Containers 25 GiB-h / 375 vCPU-min         |                             350 |        700 |          115 | per second (see formulas)            |
+| R2 1M Class A                              |                          19,000 |    110,000 |        1,650 | $4.50 per million                    |
+| R2 10M Class B                             |                           9,500 |    118,000 |          485 | $0.36 per million                    |
+| Workers 10M requests                       |                          20,800 |    104,000 |        2,270 | $0.30 per million                    |
+| Durable Objects 400,000 GB-s               |                          12,000 |     24,000 |        4,000 | $12.50 per million GB-s (rounded up) |
+| R2 10 GB storage                           | any scenario here (1 TB and up) |            |              | $0.015 per GB-month                  |
+| GC capacity as built (about 10 repos/week) |                              10 |         20 |            3 | Design change, not money             |
 
 Rounding: R2 and Durable Objects round billable usage up to the next unit (a million
 operations, a GB-month, a million GB-s), which is why the DO line jumps by $12.50 steps and why
@@ -243,8 +243,8 @@ favors GitHub.
 
 | typical      | 1 TB: hoard / GitHub | 10 TB: hoard / GitHub | 100 TB: hoard / GitHub |
 | ------------ | -------------------: | --------------------: | ---------------------: |
-| 100 repos    |           $23 / $243 |            $158 / $858 |        $1,508 / $7,010 |
-| 1,000 repos  |         $69 / $2,165 |          $204 / $2,780 |        $1,554 / $8,933 |
+| 100 repos    |           $23 / $243 |           $158 / $858 |        $1,508 / $7,010 |
+| 1,000 repos  |         $69 / $2,165 |         $204 / $2,780 |        $1,554 / $8,933 |
 | 10,000 repos |       $537 / $21,391 |        $672 / $22,007 |       $2,022 / $28,159 |
 
 Storage alone is 4.7 times dearer on GitHub ($0.07 per GiB against $0.015 per GB); download

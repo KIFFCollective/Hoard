@@ -75,44 +75,52 @@
 ## What I checked and found sound
 
 ### Admin authentication (`admin-auth.ts`)
+
 - **Constant-time comparison is correct.** Both strings are hashed to 32-byte SHA-256 digests first (line 25), so the XOR comparison (lines 27-29) always runs over exactly 32 bytes. Timing reveals neither the content nor the length of the secret. This is a correct implementation.
 - **Minimum token length is enforced.** Line 40 rejects tokens shorter than 32 characters with `misconfigured`, which the admin routes treat as 403. This prevents a short or placeholder token from opening the admin routes.
 - **Bearer regex is tight.** Line 42 (`/^Bearer (.+)$/i`) requires at least one character after `Bearer `. Empty or missing tokens return `unauthenticated`.
 - **Two credential domains are separate.** Admin routes only check `ADMIN_TOKEN`. Git and LFS routes only check the caller's `Authorization` header against Artifacts. They never cross-contaminate.
 
 ### Input validation (`names.ts`)
+
 - **Namespace and repo patterns are strict.** `NAMESPACE_PATTERN` and `REPO_PATTERN` only allow `[A-Za-z0-9._-]` with no slashes, dots, or encoded characters. This prevents path traversal and host injection.
 - **Account ID is hex-validated.** `checkAccountId` enforces exactly 32 lowercase hex characters (line 24), which prevents hostname injection in the Artifacts host.
 - **R2 bucket name is validated.** `checkBucketName` enforces lowercase alphanumeric and hyphens only (line 32).
 - **OID is SHA-256 strict.** `isValidOid` enforces exactly 64 lowercase hex characters (line 47).
 
 ### Artifacts access check (`artifacts-access.ts`)
+
 - **Only 200 allows access.** `decideAccess` (line 34-37) is strict: only HTTP 200 returns `allowed`. All other statuses (including network errors and unexpected success codes) result in refusal. This is fail-closed.
 - **Redirects are manual.** Line 51 sets `redirect: "manual"`, preventing redirect-based host confusion.
 - **Error handling is safe.** Line 56 catches all fetch errors and returns `forbidden`. A network outage or Artifacts outage never grants access.
 - **Authorization header is forwarded as-is.** Line 50 passes the caller's `Authorization` header to Artifacts unchanged. The proxy does not modify or strip parts of it.
 
 ### Token expiry (`token-expiry.ts`)
+
 - **Expiry label is a hint only.** Lines 6-10 document that the `?expires=` suffix is not enforced by Artifacts. The label only chooses 401 over 403; it never allows a request. Every request without a past label still goes to Artifacts.
 - **Basic auth parsing is correct.** Lines 26-34 base64-decode the credentials, split on the first colon, and return the password portion as the token. Invalid base64 or missing colon returns `null`.
 - **No header, no label, future label all return false.** Line 48-56 of `hasExpiredLabel` safely defaults to `false` in all edge cases, so requests proceed normally to Artifacts for the authoritative decision.
 
 ### Redaction (`redact.ts`)
+
 - **Secret headers are always redacted.** `SECRET_HEADERS` (line 4) includes `authorization`, `proxy-authorization`, and `cookie`. All three are redacted regardless of case (line 10 uses `toLowerCase`).
 - **Artifacts token pattern catches the expires suffix.** The regex on line 18 matches both `art_v2_x_abc` and `art_v2_x_abc?expires=1234567890`.
 - **Fingerprint is stable.** SHA-256 of the full authorization header value, first 8 hex characters. Two requests with the same credential produce the same fingerprint for correlation.
 
 ### Git proxy (`git-proxy.ts`)
+
 - **Endpoint whitelist is enforced.** `GIT_ENDPOINTS` (line 11) limits the proxy to exactly three Git smart HTTP endpoints: `info/refs`, `git-upload-pack`, `git-receive-pack`. Any other path returns 404 (line 74).
 - **Header whitelist is enforced.** `FORWARDED_REQUEST_HEADERS` (lines 15-22) forwards only six safe headers. `Host`, `Cookie`, `Proxy-Authorization`, and other potentially sensitive headers are dropped.
 - **Response body is passed through unchanged.** Lines 123-125 create a new Response with the upstream status and headers, delete `set-cookie` (which Artifacts might set but the proxy does not need to relay), and stream the body. No rewriting occurs.
 - **Path parsing prevents traversal.** The regex on line 33 (`/^\/git\/([^/]+)\/([^/]+)\.git\/(.+)$/`) ensures namespace and repo are single path segments with no slashes.
 
 ### Routes (`routes/git/[...path].ts`, `routes/api/health.ts`)
+
 - **Only GET and POST are handled.** Git smart HTTP uses only these two methods. No other methods reach the proxy.
 - **Health endpoint is safe.** `routes/api/health.ts` returns only `{ ok: true }`. No secrets, no system info, no debug data.
 
 ### Environment (`env.ts`, `server/settings.ts`)
+
 - **All sensitive keys are declared.** `ACCOUNT_ID`, `R2_ACCESS_KEY`, `R2_SECRET_ACCESS_KEY`, `ARTIFACTS_API_TOKEN`, `ADMIN_TOKEN`, `GC_TOKEN` are all declared as required strings. Undeclared keys do not reach the Worker.
 - **`GC_MODE` is constrained.** `oneOf(["report", "sweep"])` with a default of `"report"` prevents arbitrary values.
 - **Settings pass secrets through without logging.** `server/settings.ts` reads from `env` and constructs objects for route handlers. No logging or serialization of secret values occurs.
