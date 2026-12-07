@@ -37,7 +37,7 @@ export default defineConfig({
           // container (FINDINGS B9, deploy).
           containerName: "hoard-gc-sandbox",
           image:
-            "registry.cloudflare.com/2410c4a296b515d5b4d9084926ecc4f2/hoard-gc@sha256:b1f611da838ecc8b3f8b9492f7423fb1511e3ee3e4299ef08b742122506413ea",
+            "registry.cloudflare.com/2410c4a296b515d5b4d9084926ecc4f2/hoard-gc@sha256:aeede1e1ddad16fe55856d06cea441eff1777396e29ba24b452fb3a7d8c00dc7",
           instanceType: "basic" as const,
         },
       }),
