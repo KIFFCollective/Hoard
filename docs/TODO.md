@@ -18,6 +18,10 @@ before deploys and new resources. Finished work is recorded in the roadmaps,
 - **[Agent] GC at scale: run the R9 spike** (`docs/roadmap/gc-scale.md`, section 8, step 2).
   Design approved 2026-12-06 (option C, D1 state, concurrency 10). Build steps wait for
   the spike's findings on V1 to V5.
+- **[Agent] GC at scale: per-repo unit and state, still in the cron** (step 3). Extract
+  `runOneRepo`, add the D1 schema and `gc_repo_state`, `isDue`, `planRun`, the 1 hour
+  mark-age check, `revisit_at`, the REST-list discovery, and a fresh sandbox per repo
+  inside today's loop.
 - **[Agent] MCP plan:** M1 to M7 are done and deployed (`docs/roadmap/mcp.md`); the M5
   integration run passed 64 of 64 against production. M7 (repo tools on
   `/mcp/<namespace>/<repo>` for repo-token holders) is built and deployed (2026-12-07);
@@ -49,8 +53,6 @@ before deploys and new resources. Finished work is recorded in the roadmaps,
   honors `dev.enable_containers`.
 - **[Agent] Rebuild and re-pin the sandbox image** when Void's sandbox SDK version
   changes (the `sandbox-shim` tag in `sandbox/Dockerfile`).
-- **[Agent] Optionally pin the sandbox base image by digest** (it is pinned by tag
-  today).
 
 ## Maintenance
 
