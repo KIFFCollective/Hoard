@@ -15,13 +15,16 @@ before deploys and new resources. Finished work is recorded in the roadmaps,
   `test/test`, FINDINGS B9). The first scheduled run is Sunday 2026-12-13 03:00 UTC,
   and its `gc-candidate` and `gc-repo` lines are in `void project logs`. To sweep, set
   `GC_MODE=sweep` (in Infisical `prod:/hoard`, then `pnpm run deploy`).
-- **[Agent] Build the MCP plan** (`docs/roadmap/mcp.md`) one step per PR, in order. M1
-  to M3 are merged, and M3 (`POST /mcp` with the read-only tools) was deployed on
-  2026-12-06 with `AGENT_NAMESPACES=test,lfsx-test-mcp`. M4 (write tools) is built and
-  not deployed; deploy it with the operator's go-ahead (no new secrets needed). M5 (the
-  live integration run) is next.
-  `lfsx-test-mcp` does not exist yet; M5 creates it and lists it in FINDINGS' throwaway
-  table.
+- **[Agent] MCP plan:** M1 to M5 are done (`docs/roadmap/mcp.md`). M4 was deployed on
+  2026-12-06 and the M5 integration run passed 64 of 64 against production. M6 (a GC
+  summary for `gc_last_report`) and M7 (read-only metadata tools for repo-token holders)
+  are next, after M5 as the operator chose.
+- **[Agent] Check the MCP setup for Cursor, VS Code and Codex** when a machine with them
+  is available, and add each one's config to the README ("Agents (MCP)"). Only Claude
+  Code was checked (FINDINGS M5).
+- **[Operator] Hand out `AGENT_ADMIN_TOKEN`** to the developers who will use agents
+  (it is in Infisical `prod:/hoard`), and decide which team namespace to add to
+  `AGENT_NAMESPACES` beyond `test` and `lfsx-test-mcp` (plan question 2).
 - **[Agent] After 2026-12-13, check the first scheduled run.** Check that the container
   started, that each repo got a `gc-repo` line without `failed`, how long the run took
   against the 15 minute cron limit, and the Containers cost in the dashboard. If the

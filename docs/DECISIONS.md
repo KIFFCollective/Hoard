@@ -516,3 +516,17 @@ Entries by period, for finding things quickly:
   The tool descriptions of the three token-returning tools tell the agent to hand the
   token to git's credential helper and not repeat it. Not live-tested here: M5 runs every
   write tool against a running hoard in `lfsx-test-mcp`.
+- 2026-12-06 (MCP M5): `scripts/mcp-integration.ts` is the plan's integration script,
+  written in TypeScript and run with Node's type stripping like the other `.ts` probes,
+  with plain `fetch` and no MCP client dependency (plan section 6). Production tokens come
+  from Infisical (`SECRETS=infisical`, the same calls `scripts/secrets.mjs` makes) because
+  `.env` holds a development `AGENT_ADMIN_TOKEN`; tokens stay in memory and in git
+  credential files inside a temporary folder that is removed at the end. The script
+  refuses any namespace not starting `lfsx-test-`, since it creates and deletes repos. It
+  creates the namespace only with `CREATE_NAMESPACE=1`. The cap checks run by default
+  because they are the security boundary; they create at most 10 tiny repos, all deleted.
+  Run once against production after the M4 deploy, with the operator's go-ahead: 64 of 64
+  (FINDINGS M5). The `lfsx-test-mcp` namespace is kept (empty) for later runs.
+  M5 also drops `responseMode: "json"` from the `/mcp` handler: the SDK logged a warning
+  for it on every request, and the default `"auto"` gives the same JSON answers because
+  hoard's tools send no notifications (FINDINGS M5, "Audit lines in production").

@@ -224,8 +224,14 @@ describe("who may call /mcp", () => {
 describe("tools/list", () => {
   for (const protocol of ["2025-11-25", "2026-07-28"] as const) {
     test(`is exactly the read and write tools, with their hints (${protocol})`, async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       const response = await handleMcp(mcpRequest("tools/list", {}, { protocol }), agentSettings());
       expect(response.status).toBe(200);
+      // 2026-07-28 answers are plain JSON, and the SDK logs no warning per request.
+      if (protocol === "2026-07-28") {
+        expect(response.headers.get("content-type")).toContain("application/json");
+      }
+      expect(warn).not.toHaveBeenCalled();
       const { tools } = (await rpcResult(response)) as {
         tools: { name: string; annotations?: Record<string, boolean> }[];
       };

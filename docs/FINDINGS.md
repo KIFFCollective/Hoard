@@ -53,6 +53,7 @@ Everything created for the experiment, so it can be deleted. Prefix `lfsx-test-`
 | 2026-12-03 runs  | Integration runs after the pnpm and Void 1.12.2 upgrade: `lfsx-test-b2-1796340012` (local) and `lfsx-test-b2-1796346706` (deployed), each with a hoard-made fork, a REST-made fork, their short-lived tokens and R2 objects under their prefixes in `lfsx-test`. All deleted by the script through the admin route.                                                            | 2026-12-03 | Already deleted. Their tokens died with the repos.                                                                                                        |
 | B9 test runs     | `lfsx-test-b9-<time>` repos in namespace `test` from `scripts/b9-integration.sh`, with R2 keys under `test/<repo>/` and `.trash/test/<repo>/`. The script deletes the repo and every key it made; checked empty afterwards. Also the registry image `hoard-gc:b9` (digest `sha256:aeede1e1...`) in the account's Cloudflare registry, kept: the weekly run uses it.            | 2026-12-06 | Image: `wrangler containers images delete hoard-gc:b9`. Everything else already deleted.                                                                  |
 | B9 production    | Kept on purpose (B9 deploy, approved): container application `hoard-gc-sandbox` with Durable Object class `SandboxV1` on the `hoard` Worker, cron `0 3 * * SUN`, Worker secret `GC_TOKEN` (Infisical `prod:/hoard`), and lifecycle rule `trash-expiry` (`.trash/`, 30 days) on bucket `lfsx-test`.                                                                             | 2026-12-06 | Part of hoard. Rule: `wrangler r2 bucket lifecycle remove lfsx-test trash-expiry`.                                                                        |
+| `lfsx-test-mcp`  | Artifacts namespace for the MCP integration runs (M5), created 2026-12-06 by `scripts/mcp-integration.ts` with `CREATE_NAMESPACE=1`, approved by the operator. Listed in `AGENT_NAMESPACES`. Each run deletes the repos it makes (`lfsx-test-mcp-<t>-*`) and their tokens go with them.                                                                                        | 2026-12-06 | Keep while agents are tested. Then remove it from `AGENT_NAMESPACES` and delete it (empty) with `DELETE .../artifacts/namespaces/lfsx-test-mcp`.          |
 
 ## Wrong assumptions
 
@@ -2318,3 +2319,73 @@ PASS  LFS batch and Git info/refs without a token: 401 (LFS-Authenticate set)
 PASS  LFS batch download with a 5 minute read token for test/test: 200, 100 MiB object read in full
 PASS  that read token revoked afterwards
 ```
+
+## MCP M4 deploy and M5 integration run (2026-12-06)
+
+### M4 deploy
+
+After the operator's go-ahead: `pnpm run deploy` from `main` at `9a9a6ca` (no secret
+changes; `secrets status` showed both agent values already on the Worker, `GC_MODE`
+unset). The M3 smoke check, updated for eight tools, passed 16 of 16 again, including the
+authenticated LFS download with a revoked-afterwards read token.
+
+### Integration run against production
+
+`PROXY=https://hoard.<subdomain>.workers.dev SECRETS=infisical CREATE_NAMESPACE=1 node
+--env-file=.env scripts/mcp-integration.ts`: **64 passed, 0 failed.** It created the
+namespace `lfsx-test-mcp` (Artifacts answered 201) and then, for each protocol revision
+(2025-11-25 and 2026-07-28):
+
+- `tools/list` was exactly the eight tools; `list_repos` answered;
+- a namespace outside `AGENT_NAMESPACES`, a 7 day + 1 s lifetime and the `template` name
+  were refused;
+- `create_repo` made a blank repo with a write token expiring in one day;
+- git and git-lfs pushed a `.gitattributes` and a 1 MiB `.bin` with that token, and a
+  fresh clone got the file back byte for byte;
+- `mint_token` (read, 10 minutes), `list_tokens` (active), `revoke_token`, `list_tokens`
+  (revoked);
+- `fork_repo` copied the one LFS file (`objects_copied: 1`) and `copy_from_parent`
+  repeated safely; `gc_status` listed the repo with `exists: true`.
+
+Then the caps: on the first repo, mints passed with 2, 3 and 4 active tokens and the next
+was refused ("already has 5 active tokens"); creates passed with 4 to 9 repos made today
+and the next was refused ("already has 10 repos created in the last 24 hours"). Cleanup
+deleted all 10 repos with `ADMIN_TOKEN` (200 each); afterwards `GET /admin/repos` listed 0
+repos in `lfsx-test-mcp` and `GET /gc/repos` showed no R2 prefix under it.
+
+New fact: **a new repo starts with 2 active tokens, not 1.** Artifacts' create and fork
+answers carry their own 24 hour write token (FINDINGS B7), which hoard ignores but which
+stays active, next to the one hoard mints. So an agent can mint 3 more tokens for a repo
+it just made before the cap of 5 applies, until that 24 hour token expires. Harmless (the
+cap still bounds it), and noted in the README.
+
+### Client setup
+
+Only Claude Code (2.1.337) is installed on this machine; Cursor, VS Code and Codex are
+not. With the README's `.mcp.json` in a scratch folder (approved with
+`enableAllProjectMcpServers` in its `.claude/settings.local.json`) and
+`HOARD_AGENT_TOKEN` set in the environment, `claude -p` with only
+`mcp__hoard__list_repos` allowed called the tool and answered `template, lfsx-test-seed`:
+Claude Code expands `${HOARD_AGENT_TOKEN}` in `.mcp.json` headers and connects to the
+2025 or 2026 path on its own. `claude mcp list` shows such a server as "Pending approval"
+until the folder is trusted interactively. The other clients' setup stays unverified
+(TODO).
+
+### Audit lines in production
+
+`void project logs` only streams live (Cloudflare tail; `--range` selects nothing older),
+so a 150 second tail ran while the smoke check and the Claude Code call above ran. It
+showed the expected lines, with fingerprints only and no token anywhere (no `art_v` in 39
+lines), for example:
+
+```
+{"at":"mcp","method":"POST","status":401,"agent":"m3-smoke","auth":"Bearer #<fp>"}
+{"at":"mcp","method":"POST","status":403,"agent":"m3-smoke","auth":"Bearer #<fp>"}
+{"at":"mcp-tool","tool":"list_repos","namespace":"other","agent":"m3-smoke","auth":"Bearer #<fp>","result":"refused"}
+{"at":"mcp-tool","tool":"list_repos","namespace":"test","agent":"claude-code","auth":"Bearer #<fp>","result":"ok"}
+```
+
+Every `/mcp` request also logged an SDK warning: `responseMode: 'json' drops mid-call
+notifications`. hoard's tools send no notifications, and the default `"auto"` answers
+2026-07-28 requests with plain JSON in that case, so M5 drops the option; a unit test now
+checks that a 2026-07-28 answer is `application/json` and that no warning is logged.
