@@ -2,6 +2,7 @@
 
 import { env } from "void/env";
 import type { AdminSettings } from "./services/admin.ts";
+import { parseAgentNamespaces, type AgentSettings } from "./services/agent-policy.ts";
 import type { GcSettings } from "./services/gc.ts";
 import type { LfsSettings } from "./services/lfs.ts";
 
@@ -22,6 +23,15 @@ export function adminSettings(): AdminSettings {
     adminToken: env.ADMIN_TOKEN,
     api: { accountId: env.ACCOUNT_ID, apiToken: env.ARTIFACTS_API_TOKEN },
     r2: lfsSettings().r2,
+  };
+}
+
+export function agentSettings(): AgentSettings {
+  return {
+    agentToken: env.AGENT_ADMIN_TOKEN,
+    others: { adminToken: env.ADMIN_TOKEN, gcToken: env.GC_TOKEN },
+    namespaces: parseAgentNamespaces(env.AGENT_NAMESPACES),
+    api: { accountId: env.ACCOUNT_ID, apiToken: env.ARTIFACTS_API_TOKEN },
   };
 }
 

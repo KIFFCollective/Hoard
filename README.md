@@ -134,6 +134,17 @@ File contents never pass through the Worker.
    missing or shorter than 32 characters, and the garbage collection routes do the same
    for `GC_TOKEN`.
 
+   Optional, for agents (the MCP route, still being built: `docs/roadmap/mcp.md`): two
+   more values. Both default to empty, which keeps agents out.
+
+   ```
+   pnpm exec void secret put AGENT_ADMIN_TOKEN     # agent secret, at least 32 characters
+   pnpm exec void secret put AGENT_NAMESPACES      # namespaces agents may use, e.g. team,lfsx-test-mcp
+   ```
+
+   `AGENT_ADMIN_TOKEN` must differ from `ADMIN_TOKEN` and `GC_TOKEN`; if it matches
+   either, agents are refused. It never opens the admin or garbage collection routes.
+
 4. Deploy.
 
    ```

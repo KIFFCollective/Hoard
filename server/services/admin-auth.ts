@@ -43,3 +43,28 @@ export async function checkAdminAuth(
   if (!match || !match[1]) return "unauthenticated";
   return (await constantTimeEqual(match[1], adminToken)) ? "allowed" : "unauthenticated";
 }
+
+// The secrets that must differ from AGENT_ADMIN_TOKEN.
+export interface OtherSecrets {
+  adminToken: string;
+  gcToken: string;
+}
+
+// Decides whether a request may use the agent (MCP) route, with AGENT_ADMIN_TOKEN
+// (docs/roadmap/mcp.md, section 3). Same rules as ADMIN_TOKEN, plus one: when the agent
+// token equals ADMIN_TOKEN or GC_TOKEN, the setup is "misconfigured" and nobody gets in.
+// Otherwise a copy-paste mistake in the secrets would give agents a door they must not
+// have, because each credential opens exactly one set of routes.
+export async function checkAgentAuth(
+  authorization: string | null,
+  agentToken: string,
+  others: OtherSecrets,
+): Promise<AdminAuth> {
+  if (agentToken.length < MIN_ADMIN_TOKEN_LENGTH) return "misconfigured";
+  const [sameAsAdmin, sameAsGc] = await Promise.all([
+    constantTimeEqual(agentToken, others.adminToken),
+    constantTimeEqual(agentToken, others.gcToken),
+  ]);
+  if (sameAsAdmin || sameAsGc) return "misconfigured";
+  return checkAdminAuth(authorization, agentToken);
+}
