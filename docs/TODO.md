@@ -15,8 +15,9 @@ before deploys and new resources. Finished work is recorded in the roadmaps,
   `test/test`, FINDINGS B9). The first scheduled run is Sunday 2026-12-13 03:00 UTC,
   and its `gc-candidate` and `gc-repo` lines are in `void project logs`. To sweep, set
   `GC_MODE=sweep` (in Infisical `prod:/hoard`, then `pnpm run deploy`).
-- **[Operator] Answer the questions in `docs/roadmap/mcp.md` section 8** (an MCP route on
-  the Worker for agents) before any of its steps M1 to M7 starts.
+- **[Agent] Build the MCP plan** (`docs/roadmap/mcp.md`) one step per PR, in order. M1
+  (`GET /admin/repos`) is built and not deployed; deploy it with the operator's go-ahead,
+  then M2 (`AGENT_ADMIN_TOKEN` and the agent policy) is next.
 - **[Agent] After 2026-12-13, check the first scheduled run.** Check that the container
   started, that each repo got a `gc-repo` line without `failed`, how long the run took
   against the 15 minute cron limit, and the Containers cost in the dashboard. If the

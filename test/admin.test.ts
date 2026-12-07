@@ -7,11 +7,14 @@ import {
   handleCreateRepo,
   handleDeleteRepo,
   handleForkRepo,
+  handleListRepos,
   handleListTokens,
   handleMintToken,
   handleRevokeToken,
   hoardRemote,
   parseParentSource,
+  parseRepoCursor,
+  parseRepoPageSize,
   parseScope,
   parseStartAfter,
   parseTemplateChoice,
@@ -389,6 +392,159 @@ describe("POST /admin/repos", () => {
       settings,
     );
     expect(response.status).toBe(502);
+  });
+});
+
+describe("GET /admin/repos", () => {
+  // One repo as Artifacts lists it (shape from the M1 probe, FINDINGS M1).
+  function artifactsRepo(name: string, source: string | null = null) {
+    return {
+      id: `id-${name}`,
+      name,
+      description: null,
+      default_branch: "main",
+      created_at: "2026-12-01T10:00:00.000Z",
+      updated_at: "2026-12-01T10:00:01.000Z",
+      last_push_at: null,
+      source,
+      read_only: false,
+      remote: `https://artifacts.example/${name}.git`,
+      status: "ready",
+    };
+  }
+
+  function listPage(repos: unknown[], cursor?: string): Response {
+    const resultInfo = cursor
+      ? { cursor, per_page: repos.length, count: repos.length }
+      : { page: 1, per_page: 100, total_pages: 1, count: repos.length, total_count: repos.length };
+    return Response.json({
+      result: repos,
+      success: true,
+      errors: [],
+      messages: [],
+      result_info: resultInfo,
+    });
+  }
+
+  test("returns one page with hoard remotes and the next cursor", async () => {
+    const calls = stubFetch(() =>
+      listPage(
+        [artifactsRepo("brie", "artifacts:team/cheese"), artifactsRepo("cheese")],
+        "eyJ2Ijox",
+      ),
+    );
+    const response = await handleListRepos(
+      adminRequest("GET", "/admin/repos?namespace=team&limit=2"),
+      settings,
+    );
+    expect(response.status).toBe(200);
+    expect(calls.map((call) => `${call.method} ${call.url}`)).toEqual([
+      `GET ${apiBase}/repos?limit=2`,
+    ]);
+    const body = (await response.json()) as { repos: unknown[]; next_cursor: string | null };
+    expect(body.next_cursor).toBe("eyJ2Ijox");
+    expect(body.repos).toEqual([
+      {
+        name: "brie",
+        remote: "https://hoard.example.workers.dev/git/team/brie.git",
+        parent: "cheese",
+        created_at: "2026-12-01T10:00:00.000Z",
+        updated_at: "2026-12-01T10:00:01.000Z",
+        last_push_at: null,
+        read_only: false,
+      },
+      expect.objectContaining({ name: "cheese", parent: null }),
+    ]);
+    // Artifacts' own remote and ids are not passed on.
+    expect(JSON.stringify(body)).not.toContain("artifacts.example");
+    expect(JSON.stringify(body)).not.toContain("id-brie");
+  });
+
+  test("asks for 100 by default and passes a cursor on", async () => {
+    const calls = stubFetch(() => listPage([artifactsRepo("cheese")]));
+    const response = await handleListRepos(
+      adminRequest("GET", "/admin/repos?namespace=team&cursor=eyJ2Ijox_-"),
+      settings,
+    );
+    expect(response.status).toBe(200);
+    expect(calls[0]?.url).toBe(`${apiBase}/repos?limit=100&cursor=eyJ2Ijox_-`);
+    expect(((await response.json()) as { next_cursor: unknown }).next_cursor).toBeNull();
+  });
+
+  test("an empty first page of a missing namespace is a 404", async () => {
+    const calls = stubFetch((method, url) =>
+      isNamespaceCheck({ method, url }) ? fail(404, "Namespace not found") : listPage([]),
+    );
+    const response = await handleListRepos(
+      adminRequest("GET", "/admin/repos?namespace=team"),
+      settings,
+    );
+    expect(response.status).toBe(404);
+    expect(((await response.json()) as { error: string }).error).toContain(
+      "namespace team does not exist",
+    );
+    expect(calls).toHaveLength(2);
+  });
+
+  test("an empty namespace that exists is an empty list", async () => {
+    stubFetch((method, url) =>
+      isNamespaceCheck({ method, url }) ? ok({ namespace: "team" }) : listPage([]),
+    );
+    const response = await handleListRepos(
+      adminRequest("GET", "/admin/repos?namespace=team"),
+      settings,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ namespace: "team", repos: [], next_cursor: null });
+  });
+
+  test("an empty page after a cursor needs no namespace check", async () => {
+    const calls = stubFetch(() => listPage([]));
+    const response = await handleListRepos(
+      adminRequest("GET", "/admin/repos?namespace=team&cursor=eyJ2Ijox"),
+      settings,
+    );
+    expect(response.status).toBe(200);
+    expect(calls).toHaveLength(1);
+  });
+
+  test("checks the query before calling Artifacts", async () => {
+    const calls = stubFetch(() => listPage([]));
+    for (const query of [
+      "",
+      "?namespace=-bad",
+      "?namespace=team&limit=0",
+      "?namespace=team&limit=201",
+      "?namespace=team&limit=1.5",
+      "?namespace=team&cursor=a%2Fb",
+      "?namespace=team&cursor=a%26limit%3D1",
+    ]) {
+      const response = await handleListRepos(adminRequest("GET", `/admin/repos${query}`), settings);
+      expect(response.status, query).toBe(400);
+    }
+    expect(calls).toHaveLength(0);
+  });
+
+  test("a wrong token gets 401 and never reaches Artifacts", async () => {
+    const calls = stubFetch(() => listPage([]));
+    const response = await handleListRepos(
+      adminRequest("GET", "/admin/repos?namespace=team", undefined, "g".repeat(64)),
+      settings,
+    );
+    expect(response.status).toBe(401);
+    expect(calls).toHaveLength(0);
+  });
+
+  test("parseRepoPageSize and parseRepoCursor", () => {
+    expect(parseRepoPageSize(null)).toBe(100);
+    expect(parseRepoPageSize("1")).toBe(1);
+    expect(parseRepoPageSize("200")).toBe(200);
+    expect(parseRepoPageSize("201")).toBeNull();
+    expect(parseRepoPageSize("-1")).toBeNull();
+    expect(parseRepoCursor(null)).toBeNull();
+    expect(parseRepoCursor("")).toBeNull();
+    expect(parseRepoCursor("eyJ2IjoxNzk0MTI3NTI4MTc2fQ")).toBe("eyJ2IjoxNzk0MTI3NTI4MTc2fQ");
+    expect(parseRepoCursor("../x")).toBeUndefined();
   });
 });
 

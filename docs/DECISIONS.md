@@ -430,3 +430,16 @@ Entries by period, for finding things quickly:
   that stays a deliberate operator step. Small race left open: a namespace deleted
   between the check and the create is created again by Artifacts, which needs an
   operator deleting namespaces during a create.
+- 2026-12-06 (MCP M1, list repos): `GET /admin/repos?namespace=&limit=&cursor=` returns
+  one page of a namespace's repos, newest first, through Artifacts'
+  `GET /namespaces/:ns/repos` (`listRepos` in `artifacts-api.ts`). One page per call
+  with Artifacts' cursor passed through, not a loop over every page, so a call's cost
+  and time do not grow with the namespace; default page size 100 (the MCP plan's), at
+  most 200 (Artifacts' limit). The answer keeps only fields hoard can vouch for and
+  replaces Artifacts' `remote` with hoard's, and `source` with the `parent` name, as the
+  fork routes already read it. Artifacts lists a missing namespace as empty (FINDINGS M1),
+  so the handler checks the namespace only when the first page is empty and answers 404,
+  matching `POST /admin/repos`; an empty but real namespace costs one extra
+  `namespace_get`. Cursors are checked against base64url characters before they go into
+  the query string. Flagged tradeoff: Artifacts restarts at page 1 for an unknown cursor;
+  hoard does not try to detect that (the cursor is opaque), the README warns instead.
