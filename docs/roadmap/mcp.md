@@ -26,8 +26,9 @@ Both go into `docs/DECISIONS.md` when step M2 starts.
 - **SDK: the official `@modelcontextprotocol/server` with `createMcpHandler`** (default
   `legacy: "stateless"`), as in stack module 8.2. The stack tried 2.3.1; 2.4.0 is out
   but untried. Take the latest version `pnpm update --latest` allows and record any
-  upgrade-note issue (module 8.2 lists three). VERIFY whether it needs `zod` as a peer
-  dependency; hoard has no schema library today.
+  upgrade-note issue (module 8.2 lists three). The SDK already depends on `zod` 4
+  (postarella's lockfile: server 2.3.1 brings zod 4.6.7), and tool input schemas are
+  written with it, so hoard lists `zod` directly as postarella does.
 - **Not the Cloudflare Agents SDK** (`McpAgent`): it keeps a session in a Durable
   Object per client. hoard's tools hold no state between calls, and module 8.2 says no
   Durable Objects for MCP.
@@ -38,8 +39,62 @@ Both go into `docs/DECISIONS.md` when step M2 starts.
 - **Tools call `server/services/` directly,** like the admin routes do (TECH_STACK
   principle 6). The MCP route is one more entry point, not a client of hoard's own HTTP
   API.
-- **New dependencies** (the SDK, perhaps `zod`) need the operator's go (AGENTS.md); see
+- **New dependencies** (the SDK and `zod`) need the operator's go (AGENTS.md); see
   question 1.
+
+### 2.1 What postarella already learned, and what hoard reuses
+
+Postarella (`X:/X/KIFF/postarella`) runs a remote MCP server on Void and Cloudflare
+today and has been connected from Claude Code. Read 2026-12-06 at commit `1ff5102`:
+`routes/mcp.ts`, `server/mcp-server.ts`, `docs/DECISIONS.md`, `docs/STACK_NOTES.md`,
+`docs/TODO.md`, `scripts/smoke-mcp-oauth.ts`.
+
+Reused as is:
+
+- **Stateless `createMcpHandler` with `legacy: "stateless"`** (postarella DECISIONS
+  2026-10-23), not the docs' `"reject"`, so clients still on the 2025 protocol connect.
+  One fresh `McpServer` per request, built by a factory function.
+- **`POST` handled, `GET` answers `405` with `Allow: POST`,** both as Void
+  `defineHandler` exports in `routes/mcp.ts`.
+- **Thin tools:** check the input with a zod schema, call a service, return
+  `JSON.stringify` of the result as text. A readable error class becomes a tool error
+  (`isError: true`) the agent can explain; anything else is a server error. Results never
+  hold credentials or other services' raw answers (postarella `server/mcp-server.ts`).
+- **Unit tests without the Void plugins** (postarella DECISIONS 2026-10-23: loading
+  `voidPlugin()` under Vitest starts a second dev server). hoard's tests already work
+  this way.
+- **A manual end-to-end script that is never in CI,** speaking plain JSON-RPC over
+  `fetch` with `accept: application/json, text/event-stream` and an
+  `mcp-protocol-version` header, printing pass or fail per step and never a token
+  (postarella `scripts/smoke-mcp-oauth.ts`). hoard's M5 script copies the shape without
+  the OAuth steps.
+
+Where hoard differs, and why:
+
+- **No OAuth, no Better Auth, no `@better-auth/mcp`.** Postarella's OAuth path needed
+  D1 tables, the `jwt()` plugin, open client registration, a
+  `routes/.well-known/[...path].ts` pass-through, an undocumented Void internal
+  (`__voidAuth`) to reach the auth instance, and the `global_fetch_strictly_public`
+  flag because `requireMcpAuth` fetched the Worker's own JWKS over HTTP and got `404`
+  on workers.dev (DECISIONS 2026-11-01). It also ties every client's login to the auth
+  secret: rotating it makes all clients authorise again. hoard has no users and no
+  database, so a Bearer secret is far smaller. None of those Void traps apply.
+- **No protected resource metadata or `WWW-Authenticate` resource pointer.** That is
+  how OAuth clients discover a login; with a static header there is nothing to
+  discover. The resource URL derived from the request origin and the "https
+  placeholder for in-process `fetch`" fix (postarella STACK_NOTES 2026-12-03:
+  `http://worker.local`) are therefore not needed. hoard's cron never calls `/mcp`.
+- **Rate limiting:** postarella relies on Better Auth's limiter with counts in D1. hoard
+  has neither, so it uses the caps in section 4.1 (question 6).
+- **Tool annotations and an `Origin` check:** postarella sets neither. hoard adds both
+  because agents get write tools that cost money and there is no consent screen.
+- **Unit tests of the route itself:** postarella tests its services but has no test that
+  calls `/mcp`. hoard adds them (section 6), because the tool list and the auth
+  refusals are the security boundary.
+
+Open points postarella leaves: only the 2025 protocol (`2025-11-25`) was tested locally,
+and the 2026-07-28 revision was first exercised by real Claude (postarella TODO). hoard's
+M5 run tests both against its own route.
 
 ## 3. Authentication
 
@@ -145,8 +200,9 @@ strength:
   gives `403`; `tools/list` is exactly the table above (no delete, sweep or restore);
   each limit in 4.1 refuses at its boundary; a namespace not listed makes no Artifacts
   call; no answer or log line contains a configured secret value.
-- **Integration script** `scripts/mcp-integration.ts`: plain `fetch` JSON-RPC calls (no
-  MCP client dependency) against `pnpm run dev` or production, in a `lfsx-test-`
+- **Integration script** `scripts/mcp-integration.ts`, shaped like postarella's smoke
+  script (section 2.1): plain `fetch` JSON-RPC calls (no MCP client dependency), once
+  with protocol `2025-11-25` and once with `2026-07-28`, against `pnpm run dev` or production, in a `lfsx-test-`
   namespace: list, create, push one LFS file with the returned token, mint and revoke a
   read token, fork, copy-from-parent, check the caps, then delete the test repos with
   `ADMIN_TOKEN`.
@@ -171,8 +227,9 @@ M5 on M4. Each step runs `pnpm run check` and keeps CI green.
 
 ## 8. Open questions (each with the recommended default)
 
-1. **New dependencies:** may hoard add `@modelcontextprotocol/server` (and `zod` if the
-   SDK needs it)? Default: yes, latest that pnpm's release age allows, recorded in
+1. **New dependencies:** may hoard add exactly `@modelcontextprotocol/server` and `zod`,
+   the pair postarella runs in production? (Whether `zod` is needed is now settled: the
+   SDK depends on it.) Default: yes, latest that pnpm's release age allows, recorded in
    DECISIONS.
 2. **Namespaces:** which namespaces go in `AGENT_NAMESPACES`? Default: one team
    namespace to start, plus the `lfsx-test-` namespace for M5.
@@ -191,13 +248,15 @@ M5 on M4. Each step runs `pnpm run check` and keeps CI green.
 8. **GC summary:** build M6 so agents can read the last GC report? Default: yes, after
    M5, since `void project logs` is not reachable by agents.
 9. **OAuth clients:** do claude.ai or Claude Desktop connectors need to reach hoard?
-   Default: no; CLI agents with header auth only. OAuth would need Better Auth or the
-   planned Bouncer kit (module 8.7) and is its own plan.
+   Default: no; CLI agents with header auth only. Postarella shows what OAuth costs on
+   Void (section 2.1); if it is ever wanted, the planned Bouncer kit (module 8.7) is the
+   better route than adding Better Auth to hoard, and is its own plan.
 10. **`revoke_token` for agents:** expose it? Default: yes, marked destructive; a
     wrongly revoked token is fixed by minting a new one.
 
 ## Sources
 
+- Postarella at commit `1ff5102` (section 2.1 lists the files read).
 - Stack module 8.2 (remote MCP server) and 8.7 (Bouncer) in `docs/TECH_STACK.md`.
 - Void docs 1.13.0: `guide/server-routing.md`, `reference/api/handlers.md`,
   `reference/config.md`, `integrations/agents.md` (no MCP or rate-limit feature found).
