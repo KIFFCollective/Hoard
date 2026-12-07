@@ -491,3 +491,28 @@ Entries by period, for finding things quickly:
   stream (FINDINGS M3). The 2026-07-28 path is JSON. Hand-wiring the 2025 path around
   `isLegacyRequest` to force JSON was turned down as more code for no behaviour a client
   can tell apart.
+- 2026-12-06 (MCP M3 deploy): deployed with the operator's approval. `AGENT_NAMESPACES`
+  went into Infisical through the API calls `secrets.mjs gen` uses, because the script
+  has no command for a chosen value; worth a `set` command in the Pancakes template
+  (STACK_NOTES). Deploying needed `.void/project.json`, `cloudflare.json` and
+  `preview-deploy-config.json` in the worktree (gitignored, copied from the main checkout);
+  without them Void reports "Not logged in".
+- 2026-12-06 (MCP M4, write tools): `create_repo`, `mint_token`, `revoke_token`,
+  `fork_repo` and `copy_from_parent` on `/mcp`. The admin handlers' work moved into
+  plain service functions in `admin.ts` (`createRepoWithToken`, `mintRepoToken`,
+  `revokeRepoToken`, `forkRepoWithToken`, `copyFromParent`) that both the admin routes
+  and the tools call, so there is one copy of each operation; their refusals and partial
+  failures are an `AdminRequestError` with the HTTP status the admin routes answer with,
+  and the MCP route passes its message on as a tool error. The admin routes' answers did
+  not change (their tests pass unchanged). Each tool runs, in order: namespace allow-list,
+  name rules (the admin routes' `checkRepoNames`, which also refuses the `template` name),
+  token lifetime cap, then the Artifacts-backed caps (daily create cap for `create_repo`
+  and `fork_repo`, active token cap for `mint_token`), and only then the operation; the
+  checks that need no call come first, so a refused request costs nothing. Annotations
+  follow the plan's table: every write tool says `readOnlyHint: false`; `revoke_token`
+  adds `destructiveHint: true` and `copy_from_parent` `idempotentHint: true`. The plan's
+  "none" for create, mint and fork is read as no further hint; by the MCP specification a
+  client then assumes a write tool may be destructive, which is the cautious reading.
+  The tool descriptions of the three token-returning tools tell the agent to hand the
+  token to git's credential helper and not repeat it. Not live-tested here: M5 runs every
+  write tool against a running hoard in `lfsx-test-mcp`.

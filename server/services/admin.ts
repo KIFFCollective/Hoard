@@ -100,6 +100,18 @@ function artifactsErrorResponse(error: ArtifactsApiError): Response {
   return errorResponse(502, `Artifacts answered ${error.status}: ${error.message}`);
 }
 
+// A refusal or partial failure with a message written for the caller: the operator on
+// the admin routes, or an agent on the MCP route (mcp.ts passes the message on as a tool
+// error). `status` is the HTTP status the admin routes answer with. Messages never hold a
+// secret.
+export class AdminRequestError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
 // Runs one admin action: checks ADMIN_TOKEN, runs the action, turns errors into JSON
 // answers, and logs one line without any secrets.
 async function runAdminAction(
@@ -119,7 +131,9 @@ async function runAdminAction(
     try {
       response = await action();
     } catch (error) {
-      if (error instanceof ArtifactsApiError) {
+      if (error instanceof AdminRequestError) {
+        response = errorResponse(error.status, error.message);
+      } else if (error instanceof ArtifactsApiError) {
         response = artifactsErrorResponse(error);
       } else {
         // R2 or network failure. The message names the failing step, never a credential.
@@ -229,47 +243,66 @@ export function handleCreateRepo(request: Request, settings: AdminSettings): Pro
     if (ttl === null) return errorResponse(400, TTL_ERROR);
     const choice = parseTemplateChoice(body.template);
     if (choice === null) return errorResponse(400, "template must be true or false");
-    const ns = namespace as string;
-    const repo = name as string;
-
-    if (!(await namespaceExists(settings.api, ns))) {
-      return errorResponse(
-        404,
-        `namespace ${ns} does not exist; an operator creates it with the Artifacts REST API ` +
-          `(README, "Create a namespace"), then retries`,
-      );
-    }
-
-    const createdFrom = await createFromTemplateOrBlank(settings.api, ns, repo, choice);
-    if (createdFrom === "template missing") {
-      return errorResponse(
-        404,
-        `template repo ${ns}/${TEMPLATE_REPO} not found; create it first, ` +
-          `or send "template": false for a blank repo (README, "Admin routes")`,
-      );
-    }
-
-    let minted: MintedToken;
-    try {
-      minted = await mintToken(settings.api, ns, repo, "write", ttl);
-    } catch {
-      // The repo exists now, so tell the operator how to finish rather than failing
-      // silently. Simple over clever: no automatic retry or rollback.
-      return errorResponse(
-        502,
-        `repo ${ns}/${repo} was created, but minting its token failed; ` +
-          `mint one with POST /admin/repos/${ns}/${repo}/tokens`,
-      );
-    }
-
-    return json(201, {
-      namespace: ns,
-      name: repo,
-      remote: hoardRemote(request.url, ns, repo),
-      created_from: createdFrom,
-      ...describeMintedToken(minted),
-    });
+    const created = await createRepoWithToken(
+      settings.api,
+      request.url,
+      namespace as string,
+      name as string,
+      ttl,
+      choice,
+    );
+    return json(201, created);
   });
+}
+
+// The work of POST /admin/repos after its input checks, shared with the agents'
+// create_repo tool. Throws AdminRequestError for a missing namespace or template, and
+// when the repo was made but its token was not.
+export async function createRepoWithToken(
+  api: ArtifactsApiSettings,
+  requestUrl: string,
+  ns: string,
+  repo: string,
+  ttl: number,
+  choice: TemplateChoice,
+) {
+  if (!(await namespaceExists(api, ns))) {
+    throw new AdminRequestError(
+      404,
+      `namespace ${ns} does not exist; an operator creates it with the Artifacts REST API ` +
+        `(README, "Create a namespace"), then retries`,
+    );
+  }
+
+  const createdFrom = await createFromTemplateOrBlank(api, ns, repo, choice);
+  if (createdFrom === "template missing") {
+    throw new AdminRequestError(
+      404,
+      `template repo ${ns}/${TEMPLATE_REPO} not found; create it first, ` +
+        `or send "template": false for a blank repo (README, "Admin routes")`,
+    );
+  }
+
+  let minted: MintedToken;
+  try {
+    minted = await mintToken(api, ns, repo, "write", ttl);
+  } catch {
+    // The repo exists now, so tell the caller how to finish rather than failing
+    // silently. Simple over clever: no automatic retry or rollback.
+    throw new AdminRequestError(
+      502,
+      `repo ${ns}/${repo} was created, but minting its token failed; ` +
+        `mint one with POST /admin/repos/${ns}/${repo}/tokens`,
+    );
+  }
+
+  return {
+    namespace: ns,
+    name: repo,
+    remote: hoardRemote(requestUrl, ns, repo),
+    created_from: createdFrom,
+    ...describeMintedToken(minted),
+  };
 }
 
 // Creates the repo as the choice says and reports how it was made, or "template missing"
@@ -398,14 +431,26 @@ export function handleMintToken(
     const ttl = parseTtl(body.ttl);
     if (ttl === null) return errorResponse(400, TTL_ERROR);
 
-    const minted = await mintToken(settings.api, namespace, name, scope, ttl);
-    return json(201, {
-      namespace,
-      name,
-      remote: hoardRemote(request.url, namespace, name),
-      ...describeMintedToken(minted),
-    });
+    return json(201, await mintRepoToken(settings.api, request.url, namespace, name, scope, ttl));
   });
+}
+
+// Mints a token and describes it with the repo's hoard remote. Shared with mint_token.
+export async function mintRepoToken(
+  api: ArtifactsApiSettings,
+  requestUrl: string,
+  namespace: string,
+  name: string,
+  scope: Scope,
+  ttl: number,
+) {
+  const minted = await mintToken(api, namespace, name, scope, ttl);
+  return {
+    namespace,
+    name,
+    remote: hoardRemote(requestUrl, namespace, name),
+    ...describeMintedToken(minted),
+  };
 }
 
 // GET /admin/repos/:namespace/:name/tokens
@@ -440,14 +485,24 @@ export function handleRevokeToken(
     const nameError = checkRepoNames(namespace, name);
     if (nameError !== null) return errorResponse(400, nameError);
     if (!isValidTokenId(tokenId)) return errorResponse(400, "token id is not valid");
-
-    const tokens = await listTokens(settings.api, namespace, name);
-    if (!tokens.some((token) => token.id === tokenId)) {
-      return errorResponse(404, `no token ${tokenId} on ${namespace}/${name}`);
-    }
-    await revokeToken(settings.api, namespace, tokenId);
-    return json(200, { namespace, name, token_id: tokenId, revoked: true });
+    return json(200, await revokeRepoToken(settings.api, namespace, name, tokenId));
   });
+}
+
+// Revokes a token after checking it belongs to this repo. Shared with revoke_token.
+// Inputs must be validated already.
+export async function revokeRepoToken(
+  api: ArtifactsApiSettings,
+  namespace: string,
+  name: string,
+  tokenId: string,
+) {
+  const tokens = await listTokens(api, namespace, name);
+  if (!tokens.some((token) => token.id === tokenId)) {
+    throw new AdminRequestError(404, `no token ${tokenId} on ${namespace}/${name}`);
+  }
+  await revokeToken(api, namespace, tokenId);
+  return { namespace, name, token_id: tokenId, revoked: true };
 }
 
 // DELETE /admin/repos/:namespace/:name
@@ -653,42 +708,54 @@ export function handleForkRepo(
     const ttl = parseTtl(body.ttl);
     if (ttl === null) return errorResponse(400, TTL_ERROR);
     const fork = body.name as string;
-
-    await forkRepo(settings.api, namespace, parent, fork);
-
-    let copy: ObjectCopyResult;
-    try {
-      copy = await copyRepoObjects(settings.r2, namespace, parent, fork, null);
-    } catch (error) {
-      console.error(`admin fork repo: ${error instanceof Error ? error.message : "error"}`);
-      return errorResponse(
-        502,
-        `repo ${namespace}/${fork} was forked, but copying its LFS objects failed; ` +
-          `run POST /admin/repos/${namespace}/${fork}/copy-from-parent, ` +
-          `then mint a token with POST /admin/repos/${namespace}/${fork}/tokens`,
-      );
-    }
-
-    let minted: MintedToken;
-    try {
-      minted = await mintToken(settings.api, namespace, fork, "write", ttl);
-    } catch {
-      return errorResponse(
-        502,
-        `repo ${namespace}/${fork} was forked and its objects copied, but minting its token ` +
-          `failed; mint one with POST /admin/repos/${namespace}/${fork}/tokens`,
-      );
-    }
-
-    return json(201, {
-      namespace,
-      name: fork,
-      parent,
-      remote: hoardRemote(request.url, namespace, fork),
-      ...describeMintedToken(minted),
-      ...copy,
-    });
+    return json(201, await forkRepoWithToken(settings, request.url, namespace, parent, fork, ttl));
   });
+}
+
+// The work of the fork route after its input checks, shared with fork_repo. Throws
+// AdminRequestError when the fork exists but its objects or token did not follow.
+export async function forkRepoWithToken(
+  settings: { api: ArtifactsApiSettings; r2: R2Settings },
+  requestUrl: string,
+  namespace: string,
+  parent: string,
+  fork: string,
+  ttl: number,
+) {
+  await forkRepo(settings.api, namespace, parent, fork);
+
+  let copy: ObjectCopyResult;
+  try {
+    copy = await copyRepoObjects(settings.r2, namespace, parent, fork, null);
+  } catch (error) {
+    console.error(`admin fork repo: ${error instanceof Error ? error.message : "error"}`);
+    throw new AdminRequestError(
+      502,
+      `repo ${namespace}/${fork} was forked, but copying its LFS objects failed; ` +
+        `run POST /admin/repos/${namespace}/${fork}/copy-from-parent, ` +
+        `then mint a token with POST /admin/repos/${namespace}/${fork}/tokens`,
+    );
+  }
+
+  let minted: MintedToken;
+  try {
+    minted = await mintToken(settings.api, namespace, fork, "write", ttl);
+  } catch {
+    throw new AdminRequestError(
+      502,
+      `repo ${namespace}/${fork} was forked and its objects copied, but minting its token ` +
+        `failed; mint one with POST /admin/repos/${namespace}/${fork}/tokens`,
+    );
+  }
+
+  return {
+    namespace,
+    name: fork,
+    parent,
+    remote: hoardRemote(requestUrl, namespace, fork),
+    ...describeMintedToken(minted),
+    ...copy,
+  };
 }
 
 // POST /admin/repos/:namespace/:name/copy-from-parent  { start_after? }
@@ -715,24 +782,38 @@ export function handleCopyFromParent(
       return errorResponse(400, "start_after must be an oid (64 lowercase hex characters)");
     }
 
-    const repo = await getRepo(settings.api, namespace, name);
-    const parent = parseParentSource(repo.source, namespace);
-    if (parent === null) {
-      return errorResponse(409, `${namespace}/${name} is not a fork of a repo in ${namespace}`);
-    }
-    // A repo made by POST /admin/repos from the template is a fork of it, so its source
-    // names the template (FINDINGS B8). That is how a repo is created, not a fork to copy
-    // into. A blank repo has no source and got the 409 above.
-    if (parent === TEMPLATE_REPO) {
-      return errorResponse(
-        409,
-        `${namespace}/${name} was created from the template, not forked from another repo`,
-      );
-    }
-
-    const copy = await copyRepoObjects(settings.r2, namespace, parent, name, startAfter);
-    return json(200, { namespace, name, parent, ...copy });
+    return json(200, await copyFromParent(settings, namespace, name, startAfter));
   });
+}
+
+// Copies a fork's parent's objects into it, from `startAfter`. Shared with
+// copy_from_parent. Throws AdminRequestError when the repo is not a fork to copy into.
+export async function copyFromParent(
+  settings: { api: ArtifactsApiSettings; r2: R2Settings },
+  namespace: string,
+  name: string,
+  startAfter: string | null,
+) {
+  const repo = await getRepo(settings.api, namespace, name);
+  const parent = parseParentSource(repo.source, namespace);
+  if (parent === null) {
+    throw new AdminRequestError(
+      409,
+      `${namespace}/${name} is not a fork of a repo in ${namespace}`,
+    );
+  }
+  // A repo made by POST /admin/repos from the template is a fork of it, so its source
+  // names the template (FINDINGS B8). That is how a repo is created, not a fork to copy
+  // into. A blank repo has no source and got the 409 above.
+  if (parent === TEMPLATE_REPO) {
+    throw new AdminRequestError(
+      409,
+      `${namespace}/${name} was created from the template, not forked from another repo`,
+    );
+  }
+
+  const copy = await copyRepoObjects(settings.r2, namespace, parent, name, startAfter);
+  return { namespace, name, parent, ...copy };
 }
 
 // Like readJsonObject, but an empty body counts as an empty object.

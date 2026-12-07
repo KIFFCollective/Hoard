@@ -16,15 +16,12 @@ before deploys and new resources. Finished work is recorded in the roadmaps,
   and its `gc-candidate` and `gc-repo` lines are in `void project logs`. To sweep, set
   `GC_MODE=sweep` (in Infisical `prod:/hoard`, then `pnpm run deploy`).
 - **[Agent] Build the MCP plan** (`docs/roadmap/mcp.md`) one step per PR, in order. M1
-  and M2 are merged; M3 (`POST /mcp` with the read-only tools) is built. M4 (write
-  tools) is next.
-- **[Agent] Deploy M3 once Ringmaster passes on the operator's go-ahead.** The operator
-  approved (2026-12-06): generate `AGENT_ADMIN_TOKEN` with
-  `pnpm run secrets gen AGENT_ADMIN_TOKEN` (never printed), and set
-  `AGENT_NAMESPACES=test,lfsx-test-mcp` in Infisical `prod:/hoard`, then
-  `pnpm run deploy`. `lfsx-test-mcp` is the throwaway namespace for the M5 checks; it
-  does not exist yet and is created (and listed in FINDINGS' throwaway table) when M5
-  first needs it.
+  to M3 are merged, and M3 (`POST /mcp` with the read-only tools) was deployed on
+  2026-12-06 with `AGENT_NAMESPACES=test,lfsx-test-mcp`. M4 (write tools) is built and
+  not deployed; deploy it with the operator's go-ahead (no new secrets needed). M5 (the
+  live integration run) is next.
+  `lfsx-test-mcp` does not exist yet; M5 creates it and lists it in FINDINGS' throwaway
+  table.
 - **[Agent] After 2026-12-13, check the first scheduled run.** Check that the container
   started, that each repo got a `gc-repo` line without `failed`, how long the run took
   against the 15 minute cron limit, and the Containers cost in the dashboard. If the
@@ -34,8 +31,6 @@ before deploys and new resources. Finished work is recorded in the roadmaps,
   (`PROXY=https://hoard.<subdomain>.workers.dev`). `.env` has the production `GC_TOKEN`
   and `ADMIN_TOKEN`. The integration scripts read `ADMIN_TOKEN` from `.env`, so `.env`
   must hold the same value as the hoard under test.
-- **[Agent] Check that `void deploy` works with Docker stopped** at the next deploy.
-  Docker was running during the B9 deploy, though no image was built.
 - **[Agent] Revisit the dev workaround** in `void.config.ts` (sandbox and `crons/` hidden
   from `vp dev`) when Void or the Cloudflare Vite plugin can skip containers in dev, or
   honors `dev.enable_containers`.
