@@ -10,17 +10,36 @@
 // else: method, Origin, token, body size, and only then the SDK parses the body.
 //
 // Tools stay thin: check the input, run the agent policy (agent-policy.ts), call the same
-// services the admin and GC routes use, and return JSON text. M3 has the read-only tools;
-// the write tools come in M4.
+// services the admin and GC routes use, and return JSON text. Deleting repos and garbage
+// collection sweeps and restores are not tools at all: they stay with ADMIN_TOKEN and
+// GC_TOKEN (plan section 4).
 
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { checkAgentAuth } from "./admin-auth.ts";
-import { listRepoPage, parseRepoCursor } from "./admin.ts";
-import { checkAgentNamespace, PolicyRefusal, type AgentSettings } from "./agent-policy.ts";
+import {
+  AdminRequestError,
+  checkRepoNames,
+  copyFromParent,
+  createRepoWithToken,
+  forkRepoWithToken,
+  listRepoPage,
+  mintRepoToken,
+  parseRepoCursor,
+  parseStartAfter,
+  revokeRepoToken,
+} from "./admin.ts";
+import {
+  agentTokenTtl,
+  checkActiveTokenCap,
+  checkAgentNamespace,
+  checkDailyCreateCap,
+  PolicyRefusal,
+  type AgentSettings,
+} from "./agent-policy.ts";
 import { ArtifactsApiError, listTokens } from "./artifacts-api.ts";
 import { discoverRepos } from "./gc.ts";
-import { isValidNamespace, isValidRepoName } from "../names.ts";
+import { isValidNamespace, isValidRepoName, isValidTokenId } from "../names.ts";
 import { describeAuthorization } from "../redact.ts";
 
 // Largest request body accepted, in bytes. MCP requests from agents are small JSON-RPC
@@ -34,6 +53,16 @@ export const AGENT_REPO_PAGE_SIZE = 100;
 // The names of the tools M3 offers. A test checks tools/list against this list, so a tool
 // cannot appear by accident.
 export const READ_ONLY_TOOLS = ["list_repos", "list_tokens", "gc_status"] as const;
+
+// The tools that change something. Each one runs the agent policy before it acts; a test
+// checks that each refuses a namespace outside AGENT_NAMESPACES without calling anything.
+export const WRITE_TOOLS = [
+  "create_repo",
+  "mint_token",
+  "revoke_token",
+  "fork_repo",
+  "copy_from_parent",
+] as const;
 
 // What the audit lines say about the caller. Never the token itself.
 interface Caller {
@@ -212,7 +241,172 @@ export function createHoardMcpServer(
       }),
   );
 
+  registerWriteTools(server, settings, requestUrl, run);
   return server;
+}
+
+const ttlInput = z
+  .number()
+  .int()
+  .optional()
+  .describe("Token lifetime in seconds, 60 to 604800 (7 days). Default 86400 (1 day).");
+
+// Said in every tool that returns a repo token: the agent needs it to push, so it gets
+// it, but it should not end up in a chat or a file.
+const TOKEN_ADVICE =
+  "The answer holds a repo token (`token`), shown only this once. Give it to git's " +
+  "credential helper (for example `git credential approve`) and do not repeat it in " +
+  "chat, files or commits.";
+
+type RunTool = (
+  tool: string,
+  target: Target,
+  work: () => Promise<unknown>,
+) => ReturnType<typeof runTool>;
+
+function registerWriteTools(
+  server: McpServer,
+  settings: AgentSettings,
+  requestUrl: string,
+  run: RunTool,
+): void {
+  server.registerTool(
+    "create_repo",
+    {
+      description:
+        "Create a repo and get its clone URL and a write token. Without `template`, the " +
+        "repo is a fork of the namespace's template repo when there is one, otherwise " +
+        "blank; true or false chooses. At most 10 repos per namespace per day. " +
+        TOKEN_ADVICE,
+      inputSchema: z.object({
+        namespace: namespaceInput,
+        name: z.string().describe("The new repo's name."),
+        ttl: ttlInput,
+        template: z.boolean().optional().describe("true: from the template; false: blank."),
+      }),
+      annotations: { readOnlyHint: false },
+    },
+    ({ namespace, name, ttl, template }) =>
+      run("create_repo", { namespace, repo: name }, async () => {
+        checkNamespaceInput(settings, namespace);
+        checkWriteNames(namespace, name);
+        const lifetime = agentTokenTtl(ttl);
+        await checkDailyCreateCap(settings, namespace);
+        const choice = template === undefined ? "auto" : template ? "template" : "blank";
+        return createRepoWithToken(settings.api, requestUrl, namespace, name, lifetime, choice);
+      }),
+  );
+
+  server.registerTool(
+    "mint_token",
+    {
+      description:
+        "Mint another token for a repo: `read` to clone and download, `write` to push too. " +
+        "At most 5 active tokens per repo. " +
+        TOKEN_ADVICE,
+      inputSchema: z.object({
+        namespace: namespaceInput,
+        repo: repoInput,
+        scope: z.enum(["read", "write"]).describe("read, or write (push)."),
+        ttl: ttlInput,
+      }),
+      annotations: { readOnlyHint: false },
+    },
+    ({ namespace, repo, scope, ttl }) =>
+      run("mint_token", { namespace, repo }, async () => {
+        checkNamespaceInput(settings, namespace);
+        checkWriteNames(namespace, repo);
+        const lifetime = agentTokenTtl(ttl);
+        await checkActiveTokenCap(settings, namespace, repo);
+        return mintRepoToken(settings.api, requestUrl, namespace, repo, scope, lifetime);
+      }),
+  );
+
+  server.registerTool(
+    "revoke_token",
+    {
+      description:
+        "Revoke one of a repo's tokens by id (from list_tokens). It stops working at once. " +
+        "A token revoked by mistake cannot come back; mint a new one instead.",
+      inputSchema: z.object({
+        namespace: namespaceInput,
+        repo: repoInput,
+        token_id: z.string().describe("The token's id from list_tokens or a mint answer."),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: true },
+    },
+    ({ namespace, repo, token_id }) =>
+      run("revoke_token", { namespace, repo }, async () => {
+        checkNamespaceInput(settings, namespace);
+        checkWriteNames(namespace, repo);
+        if (!isValidTokenId(token_id)) throw new PolicyRefusal("token_id is not a token id");
+        return revokeRepoToken(settings.api, namespace, repo, token_id);
+      }),
+  );
+
+  server.registerTool(
+    "fork_repo",
+    {
+      description:
+        "Fork a repo into a new repo in the same namespace, copy its LFS files (up to " +
+        "1,000 per call; continue with copy_from_parent while more_objects_remaining is " +
+        "true), and get the fork's clone URL and a write token. Each copied file is stored " +
+        "again, which costs storage. Counts toward 10 new repos per namespace per day. " +
+        TOKEN_ADVICE,
+      inputSchema: z.object({
+        namespace: namespaceInput,
+        repo: z.string().describe("The repo to fork."),
+        name: z.string().describe("The new fork's name."),
+        ttl: ttlInput,
+      }),
+      annotations: { readOnlyHint: false },
+    },
+    ({ namespace, repo, name, ttl }) =>
+      run("fork_repo", { namespace, repo: name }, async () => {
+        checkNamespaceInput(settings, namespace);
+        checkWriteNames(namespace, repo);
+        checkWriteNames(namespace, name);
+        const lifetime = agentTokenTtl(ttl);
+        await checkDailyCreateCap(settings, namespace);
+        return forkRepoWithToken(settings, requestUrl, namespace, repo, name, lifetime);
+      }),
+  );
+
+  server.registerTool(
+    "copy_from_parent",
+    {
+      description:
+        "Copy a fork's LFS files from its parent repo, up to 1,000 per call. Use it to " +
+        "finish a fork_repo whose answer said more_objects_remaining, passing " +
+        "next_start_after as start_after. Safe to repeat.",
+      inputSchema: z.object({
+        namespace: namespaceInput,
+        repo: z.string().describe("The fork to copy into."),
+        start_after: z
+          .string()
+          .optional()
+          .describe("next_start_after from the previous answer, to continue."),
+      }),
+      annotations: { readOnlyHint: false, idempotentHint: true },
+    },
+    ({ namespace, repo, start_after }) =>
+      run("copy_from_parent", { namespace, repo }, async () => {
+        checkNamespaceInput(settings, namespace);
+        checkWriteNames(namespace, repo);
+        const startAfter = parseStartAfter(start_after);
+        if (startAfter === undefined) {
+          throw new PolicyRefusal("start_after must be an oid (64 lowercase hex characters)");
+        }
+        return copyFromParent(settings, namespace, repo, startAfter);
+      }),
+  );
+}
+
+// The admin routes' name rules, which also keep the template repo out of reach: agents
+// can create from it, but not mint tokens for it, fork it by name, or overwrite it.
+function checkWriteNames(namespace: string, name: string): void {
+  const error = checkRepoNames(namespace, name);
+  if (error !== null) throw new PolicyRefusal(error);
 }
 
 function checkNamespaceInput(settings: AgentSettings, namespace: string): void {
@@ -262,7 +456,7 @@ async function runTool(tool: string, target: Target, caller: Caller, work: () =>
 }
 
 function readableError(error: unknown): string | null {
-  if (error instanceof PolicyRefusal) return error.message;
+  if (error instanceof PolicyRefusal || error instanceof AdminRequestError) return error.message;
   if (error instanceof ArtifactsApiError && [400, 404, 409].includes(error.status)) {
     return `Artifacts: ${error.message}`;
   }

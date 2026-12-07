@@ -2291,3 +2291,30 @@ GET /mcp                                      405, Allow: POST
 ```
 
 Nothing was created.
+
+### Deploy (2026-12-06)
+
+After the operator's go-ahead (passed on by Ringmaster): `pnpm run secrets gen
+AGENT_ADMIN_TOKEN` stored a 32 byte value in Infisical `prod:/hoard` (never printed).
+`secrets.mjs` has no command for a plain value, so `AGENT_NAMESPACES=test,lfsx-test-mcp`
+was stored with the same two Infisical API calls `gen` makes (universal-auth login, then
+`POST /v3/secrets/raw/AGENT_NAMESPACES`). `GC_MODE` was not touched (still unset, so
+`report`). `pnpm run deploy` pushed both and deployed, with Docker Desktop stopped: no
+image build was needed, which settles the TODO about deploying without Docker.
+
+Smoke check against production, with tokens read into memory only:
+
+```
+PASS  GET /api/health 200
+PASS  tools/list with the agent token: list_repos, list_tokens, gc_status
+PASS  list_repos test: 200 with /git/test/ remotes
+PASS  list_repos outside AGENT_NAMESPACES refused
+PASS  ADMIN_TOKEN, GC_TOKEN and no token on /mcp: 401
+PASS  Origin on /mcp: 403
+PASS  agent token on GET /admin/repos: 401
+PASS  ADMIN_TOKEN on GET /admin/repos and GET /admin/repos/test/test/tokens: 200
+PASS  GC_TOKEN on GET /gc/repos: 200
+PASS  LFS batch and Git info/refs without a token: 401 (LFS-Authenticate set)
+PASS  LFS batch download with a 5 minute read token for test/test: 200, 100 MiB object read in full
+PASS  that read token revoked afterwards
+```

@@ -6,7 +6,12 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/tes
 import { handleListRepos as handleAdminListRepos } from "../server/services/admin.ts";
 import { parseAgentNamespaces, type AgentSettings } from "../server/services/agent-policy.ts";
 import { handleListRepos as handleGcListRepos } from "../server/services/gc.ts";
-import { handleMcp, MAX_MCP_BODY_BYTES, READ_ONLY_TOOLS } from "../server/services/mcp.ts";
+import {
+  handleMcp,
+  MAX_MCP_BODY_BYTES,
+  READ_ONLY_TOOLS,
+  WRITE_TOOLS,
+} from "../server/services/mcp.ts";
 import { FakeR2 } from "./fake-r2.ts";
 
 const accountId = "0123456789abcdef0123456789abcdef";
@@ -218,16 +223,24 @@ describe("who may call /mcp", () => {
 
 describe("tools/list", () => {
   for (const protocol of ["2025-11-25", "2026-07-28"] as const) {
-    test(`is exactly the read-only tools, each marked read-only (${protocol})`, async () => {
+    test(`is exactly the read and write tools, with their hints (${protocol})`, async () => {
       const response = await handleMcp(mcpRequest("tools/list", {}, { protocol }), agentSettings());
       expect(response.status).toBe(200);
       const { tools } = (await rpcResult(response)) as {
-        tools: { name: string; annotations?: { readOnlyHint?: boolean } }[];
+        tools: { name: string; annotations?: Record<string, boolean> }[];
       };
-      expect(tools.map((tool) => tool.name).sort()).toEqual([...READ_ONLY_TOOLS].sort());
-      for (const tool of tools) expect(tool.annotations?.readOnlyHint, tool.name).toBe(true);
-      const names = tools.map((tool) => tool.name).join(" ");
-      expect(names).not.toMatch(/delete|sweep|restore/);
+      expect(tools.map((tool) => tool.name).sort()).toEqual(
+        [...READ_ONLY_TOOLS, ...WRITE_TOOLS].sort(),
+      );
+      const hints = Object.fromEntries(tools.map((tool) => [tool.name, tool.annotations]));
+      for (const name of READ_ONLY_TOOLS) expect(hints[name], name).toEqual({ readOnlyHint: true });
+      expect(hints.create_repo).toEqual({ readOnlyHint: false });
+      expect(hints.mint_token).toEqual({ readOnlyHint: false });
+      expect(hints.fork_repo).toEqual({ readOnlyHint: false });
+      expect(hints.revoke_token).toEqual({ readOnlyHint: false, destructiveHint: true });
+      expect(hints.copy_from_parent).toEqual({ readOnlyHint: false, idempotentHint: true });
+      // Deleting repos, sweeping and restoring stay with ADMIN_TOKEN and GC_TOKEN.
+      expect(tools.map((tool) => tool.name).join(" ")).not.toMatch(/delete|sweep|restore/);
     });
   }
 });
@@ -386,5 +399,277 @@ describe("audit lines", () => {
     ).catch(() => null);
     const line = logs.find((entry) => entry.includes('"at":"mcp"'));
     expect(line).toContain('"agent":"invalid"');
+  });
+});
+
+// --- write tools (M4) -------------------------------------------------------------------
+
+const minted = {
+  id: "tok1234567890abc",
+  plaintext: "art_v1_mintedsecretvalue0123456789?expires=1999999999",
+  scope: "write",
+  expires_at: "2026-12-07T12:00:00.000Z",
+};
+
+interface ArtifactsCall {
+  method: string;
+  url: string;
+  body: Record<string, unknown> | undefined;
+}
+
+// A fake Artifacts for the write tools: `answer` sees each call and returns a result, or a
+// Response for an error. Every call is recorded.
+function stubWriteArtifacts(answer: (call: ArtifactsCall) => unknown): ArtifactsCall[] {
+  const calls: ArtifactsCall[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const text = await request.text();
+      const call = {
+        method: request.method,
+        url: request.url,
+        body: text ? (JSON.parse(text) as Record<string, unknown>) : undefined,
+      };
+      calls.push(call);
+      fetchCalls.push(`${call.method} ${call.url}`);
+      const result = answer(call);
+      if (result instanceof Response) return result;
+      return Response.json({ result, success: true, errors: [], messages: [] });
+    }),
+  );
+  return calls;
+}
+
+function recentRepos(count: number, hoursAgo = 1) {
+  const created = new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
+  return Array.from({ length: count }, (_, i) => ({
+    name: `r${i}`,
+    created_at: created,
+    updated_at: created,
+    last_push_at: null,
+    source: null,
+    read_only: false,
+  }));
+}
+
+describe("write tools go through the agent policy", () => {
+  const args: Record<(typeof WRITE_TOOLS)[number], Record<string, unknown>> = {
+    create_repo: { name: "cheese" },
+    mint_token: { repo: "cheese", scope: "read" },
+    revoke_token: { repo: "cheese", token_id: "tok1234567890abc" },
+    fork_repo: { repo: "cheese", name: "brie" },
+    copy_from_parent: { repo: "brie" },
+  };
+
+  test("every write tool refuses a namespace outside AGENT_NAMESPACES without any call", async () => {
+    stubWriteArtifacts(() => []);
+    for (const tool of WRITE_TOOLS) {
+      const result = await callTool(tool, { namespace: "other", ...args[tool] });
+      expect(result.isError, tool).toBe(true);
+      expect(result.text, tool).toContain("not open to agents");
+    }
+    expect(fetchCalls).toEqual([]);
+  });
+
+  test("every write tool refuses the template repo name without any call", async () => {
+    stubWriteArtifacts(() => []);
+    for (const tool of WRITE_TOOLS) {
+      const named = {
+        ...args[tool],
+        ...("name" in args[tool] ? { name: "template" } : { repo: "template" }),
+      };
+      const result = await callTool(tool, { namespace: "team", ...named });
+      expect(result.isError, tool).toBe(true);
+    }
+    expect(fetchCalls).toEqual([]);
+  });
+
+  test("a token lifetime over 7 days is refused before any call", async () => {
+    stubWriteArtifacts(() => []);
+    for (const tool of ["create_repo", "mint_token", "fork_repo"] as const) {
+      const result = await callTool(tool, { namespace: "team", ...args[tool], ttl: 604_801 });
+      expect(result.isError, tool).toBe(true);
+      expect(result.text, tool).toContain("604800");
+    }
+    expect(fetchCalls).toEqual([]);
+  });
+});
+
+describe("create_repo", () => {
+  test("checks the daily cap, then creates and mints a one-day write token", async () => {
+    const calls = stubWriteArtifacts((call) => {
+      if (call.url.includes("/repos?limit=10")) return recentRepos(9);
+      if (call.url.endsWith("/tokens")) return minted;
+      return {};
+    });
+    const result = await callTool("create_repo", { namespace: "team", name: "cheese" });
+    expect(result.isError).toBe(false);
+    const answer = JSON.parse(result.text) as Record<string, unknown>;
+    expect(answer).toMatchObject({
+      namespace: "team",
+      name: "cheese",
+      remote: "https://hoard.example.workers.dev/git/team/cheese.git",
+      created_from: "template",
+      token: minted.plaintext,
+    });
+    expect(calls.map((call) => `${call.method} ${call.url.replace(apiBase, "")}`)).toEqual([
+      "GET /team/repos?limit=10",
+      "GET /team",
+      "POST /team/repos/template/fork",
+      "POST /team/tokens",
+    ]);
+    expect(calls.at(-1)?.body).toEqual({ repo: "cheese", scope: "write", ttl: 86_400 });
+    // The minted token is in the answer, never in a log line.
+    expect(logs.join("\n")).not.toContain(minted.plaintext);
+  });
+
+  test("refuses at 10 repos made in the last day, and creates nothing", async () => {
+    const calls = stubWriteArtifacts(() => recentRepos(10));
+    const result = await callTool("create_repo", { namespace: "team", name: "cheese" });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("10 repos created in the last 24 hours");
+    expect(calls).toHaveLength(1);
+  });
+
+  test("passes on hoard's readable refusals, such as a missing namespace", async () => {
+    stubWriteArtifacts((call) => {
+      if (call.url === `${apiBase}/team`) {
+        return Response.json(
+          { result: null, success: false, errors: [{ message: "Namespace not found" }] },
+          { status: 404 },
+        );
+      }
+      return [];
+    });
+    const result = await callTool("create_repo", { namespace: "team", name: "cheese" });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("namespace team does not exist");
+  });
+});
+
+describe("mint_token", () => {
+  test("mints with the asked scope and lifetime when the repo has 4 active tokens", async () => {
+    const calls = stubWriteArtifacts((call) =>
+      call.method === "GET"
+        ? Array.from({ length: 4 }, () => ({ id: "t", scope: "read", state: "active" }))
+        : { ...minted, scope: "read" },
+    );
+    const result = await callTool("mint_token", {
+      namespace: "team",
+      repo: "cheese",
+      scope: "read",
+      ttl: 3600,
+    });
+    expect(result.isError).toBe(false);
+    expect(calls.at(-1)?.body).toEqual({ repo: "cheese", scope: "read", ttl: 3600 });
+  });
+
+  test("refuses at 5 active tokens, and mints nothing", async () => {
+    const calls = stubWriteArtifacts(() =>
+      Array.from({ length: 5 }, () => ({ id: "t", scope: "read", state: "active" })),
+    );
+    const result = await callTool("mint_token", {
+      namespace: "team",
+      repo: "cheese",
+      scope: "write",
+    });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("5 active tokens");
+    expect(calls.every((call) => call.method === "GET")).toBe(true);
+  });
+});
+
+describe("revoke_token", () => {
+  test("revokes only a token of that repo", async () => {
+    const calls = stubWriteArtifacts((call) =>
+      call.method === "GET" ? [{ id: "tok1234567890abc", state: "active" }] : {},
+    );
+    const ok = await callTool("revoke_token", {
+      namespace: "team",
+      repo: "cheese",
+      token_id: "tok1234567890abc",
+    });
+    expect(ok.isError).toBe(false);
+    expect(calls.at(-1)).toMatchObject({
+      method: "DELETE",
+      url: `${apiBase}/team/tokens/tok1234567890abc`,
+    });
+
+    const other = await callTool("revoke_token", {
+      namespace: "team",
+      repo: "cheese",
+      token_id: "tokotherrepo0000",
+    });
+    expect(other).toEqual({ text: "no token tokotherrepo0000 on team/cheese", isError: true });
+  });
+
+  test("refuses a token id that could change the path", async () => {
+    stubWriteArtifacts(() => []);
+    const result = await callTool("revoke_token", {
+      namespace: "team",
+      repo: "cheese",
+      token_id: "../repos/x",
+    });
+    expect(result.isError).toBe(true);
+    expect(fetchCalls).toEqual([]);
+  });
+});
+
+describe("fork_repo and copy_from_parent", () => {
+  test("fork_repo checks the cap, forks, copies the parent's LFS files and mints", async () => {
+    const now = new Date();
+    const r2 = new FakeR2("lfs-bucket");
+    r2.put(`team/cheese/${"a".repeat(64)}`, 1, now);
+    const artifacts: string[] = [];
+    r2.other = (request) => {
+      artifacts.push(`${request.method} ${request.url.replace(apiBase, "")}`);
+      const result = request.url.includes("/repos?limit=10")
+        ? recentRepos(3)
+        : request.url.endsWith("/tokens")
+          ? minted
+          : {};
+      return Response.json({ result, success: true, errors: [], messages: [] });
+    };
+    r2.install();
+
+    const result = await callTool("fork_repo", { namespace: "team", repo: "cheese", name: "brie" });
+    expect(result.isError).toBe(false);
+    expect(JSON.parse(result.text)).toMatchObject({
+      name: "brie",
+      parent: "cheese",
+      objects_copied: 1,
+      more_objects_remaining: false,
+    });
+    expect(artifacts).toEqual([
+      "GET /team/repos?limit=10",
+      "POST /team/repos/cheese/fork",
+      "POST /team/tokens",
+    ]);
+    expect(r2.objects.has(`team/brie/${"a".repeat(64)}`)).toBe(true);
+  });
+
+  test("fork_repo refuses at the daily cap and forks nothing", async () => {
+    const calls = stubWriteArtifacts(() => recentRepos(10));
+    const result = await callTool("fork_repo", { namespace: "team", repo: "cheese", name: "brie" });
+    expect(result.isError).toBe(true);
+    expect(calls).toHaveLength(1);
+  });
+
+  test("copy_from_parent refuses a start_after that is not an oid", async () => {
+    stubWriteArtifacts(() => ({}));
+    const result = await callTool("copy_from_parent", {
+      namespace: "team",
+      repo: "brie",
+      start_after: "../x",
+    });
+    expect(result.isError).toBe(true);
+    expect(fetchCalls).toEqual([]);
+  });
+
+  test("copy_from_parent on a repo that is not a fork says so", async () => {
+    stubWriteArtifacts(() => ({ name: "brie", source: null }));
+    const result = await callTool("copy_from_parent", { namespace: "team", repo: "brie" });
+    expect(result).toEqual({ text: "team/brie is not a fork of a repo in team", isError: true });
   });
 });

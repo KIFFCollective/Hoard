@@ -70,3 +70,9 @@ Format: `- YYYY-MM-DD: what happened, what fixed it, versions involved.`
   `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities`
   plus an `Mcp-Method` header (and `Mcp-Name` for `tools/call`), or it gets `400`; useful
   for smoke scripts that use plain `fetch`.
+- 2026-12-06: **`scripts/secrets.mjs` cannot store a chosen value**, only generate one
+  (`gen`) or link a shared one. hoard needed a plain setting (`AGENT_NAMESPACES`) in
+  Infisical and wrote it with the same two API calls `gen` uses. A `set NAME` command
+  that reads the value from stdin would cover this. Also: a git worktree has no `.void/`
+  project link, so `void` and `secrets status` say "Not logged in" until
+  `.void/project.json` (and `cloudflare.json`) are copied from the main checkout.

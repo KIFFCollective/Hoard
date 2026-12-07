@@ -527,10 +527,10 @@ from any clone that has the file uploads it again).
 
 ## Agents (MCP)
 
-Coding agents can look at hoard repos through an MCP server at `POST /mcp`, with their
+Coding agents can manage hoard repos through an MCP server at `POST /mcp`, with their
 own secret, `AGENT_ADMIN_TOKEN`. Agents never get `ADMIN_TOKEN` or `GC_TOKEN`: the agent
-token opens only `/mcp`, and the other two do not open it. The plan, including the write
-tools still to come, is `docs/roadmap/mcp.md`.
+token opens only `/mcp`, and the other two do not open it. The plan is
+`docs/roadmap/mcp.md`.
 
 What the operator sets (see "Deploy hoard"):
 
@@ -539,13 +539,34 @@ What the operator sets (see "Deploy hoard"):
 - `AGENT_NAMESPACES`: the namespaces agents may use, comma separated. Every tool refuses
   any other namespace before it calls Artifacts. Unset, agents can use none.
 
-Tools so far, all read-only:
+Tools:
 
-| Tool          | What it returns                                                                               |
-| ------------- | --------------------------------------------------------------------------------------------- |
-| `list_repos`  | One page (up to 100) of a namespace's repos, newest first, with clone URLs and `next_cursor`. |
-| `list_tokens` | A repo's tokens in every state, with id, scope and dates; never a token's value.              |
-| `gc_status`   | The namespace's repos that have LFS files in storage, and whether each repo still exists.     |
+| Tool               | What it does                                                                                  | Hint        |
+| ------------------ | --------------------------------------------------------------------------------------------- | ----------- |
+| `list_repos`       | One page (up to 100) of a namespace's repos, newest first, with clone URLs and `next_cursor`. | read-only   |
+| `list_tokens`      | A repo's tokens in every state, with id, scope and dates; never a token's value.              | read-only   |
+| `gc_status`        | The namespace's repos that have LFS files in storage, and whether each repo still exists.     | read-only   |
+| `create_repo`      | Creates a repo (from the template or blank) and returns its clone URL and a write token.      |             |
+| `mint_token`       | Mints a `read` or `write` token for a repo.                                                   |             |
+| `revoke_token`     | Revokes one of a repo's tokens by id.                                                         | destructive |
+| `fork_repo`        | Forks a repo in the same namespace, copies its LFS files, and returns a write token.          |             |
+| `copy_from_parent` | Continues copying a fork's LFS files from its parent, 1,000 per call.                         | idempotent  |
+
+There is no tool to delete a repo or to sweep or restore LFS files; those stay with
+`ADMIN_TOKEN` and `GC_TOKEN`. Clients such as Claude Code use the hints to decide when to
+ask the developer first; the hard limits below hold whatever the client does:
+
+- Only namespaces in `AGENT_NAMESPACES`, checked before any Artifacts call.
+- Tokens from `create_repo`, `fork_repo` and `mint_token` last 1 day unless the agent
+  asks for less or more, and at most 7 days.
+- `create_repo` and `fork_repo` stop once a namespace has 10 repos created in the last
+  24 hours (by anyone). The count comes from Artifacts, so two calls at the same moment
+  can both pass: it is a brake, not an exact quota.
+- `mint_token` stops once a repo has 5 active tokens.
+- The `template` repo cannot be targeted by name; `create_repo` can still start from it.
+
+A tool that returns a token shows it once, in its answer, and asks the agent to hand it
+to git's credential helper rather than repeat it. Tokens are never logged.
 
 ### Connect Claude Code
 
