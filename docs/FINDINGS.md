@@ -2252,3 +2252,42 @@ With `ADMIN_TOKEN` from `.env`: `GET /admin/repos?namespace=test` gave 200 with 
 repos and their hoard remotes and `next_cursor: null`; `limit=1` gave 1 repo and a
 cursor; that cursor with `limit=2` gave the other 2; `namespace=lfsx-test-m1-nope` gave
 404; `limit=500` gave 400; a wrong token gave 401. Nothing was created.
+
+## MCP M3: the /mcp route (2026-12-06)
+
+SDK: `@modelcontextprotocol/server` 2.4.0 (latest allowed by pnpm's release age on
+2026-12-06; the stack had tried 2.3.1) with `zod` 4.6.7. Read from the package's own
+type declarations and code (`dist/createMcpHandler-*.d.cts`, `dist/src-*.mjs`):
+
+- `createMcpHandler(factory, { legacy, responseMode, maxRequestBodySize })`. The factory
+  gets `{ era, authInfo, requestInfo }`. `maxRequestBodySize` answers `413` before
+  parsing (default 4 MiB). `responseMode: "json"` applies to 2026-07-28 requests only.
+- The 2025 path (`legacy: "stateless"`) has no JSON-only option. With
+  `accept: application/json, text/event-stream`, which the MCP specification requires
+  clients to send, it answers `200 text/event-stream` with one `event: message` and then
+  closes. The 2026-07-28 path answers `application/json`.
+- A 2026-07-28 request is recognised by its `params._meta` envelope, which must hold
+  `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities`,
+  and it must carry an `Mcp-Method` header equal to the JSON-RPC method (and `Mcp-Name`
+  for `tools/call`). Missing either answers `400` with code `-32602` or `-32020` and a
+  message naming the missing key. A request with no envelope and no modern header is a
+  2025 request, so `tools/list` and `tools/call` work there without an `initialize`.
+
+### Live check against `vp dev` (2026-12-06)
+
+Development values `AGENT_ADMIN_TOKEN` (random, never printed) and
+`AGENT_NAMESPACES=test,lfsx-test-mcp` were added to the root `.env`. With `curl`:
+
+```
+2025 tools/list                               200  list_repos, list_tokens, gc_status
+2026 tools/call list_repos {test, limit 2}    200  application/json, hoard remotes
+2025 tools/call gc_status {test}              200  lfsx-test-seed and test, exists: true
+2025 tools/call list_tokens {test, test}      200  7 tokens, all expired
+2025 tools/call list_repos {nope}             200  isError: "namespace nope is not open to agents"
+ADMIN_TOKEN on /mcp                           401
+AGENT_ADMIN_TOKEN on GET /admin/repos         401
+Origin header with the agent token            403
+GET /mcp                                      405, Allow: POST
+```
+
+Nothing was created.

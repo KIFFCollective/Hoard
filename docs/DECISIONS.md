@@ -468,3 +468,26 @@ Entries by period, for finding things quickly:
   than a day. Flagged tradeoff, as in the plan: it counts repos made by anyone and two
   racing calls can both pass, so it is a brake, not a quota; it needs no new storage.
   `AGENT_NAMESPACES` names that are not valid namespaces are dropped, not trusted.
+- 2026-12-06 (MCP M3, the /mcp route): `@modelcontextprotocol/server` and `zod` added,
+  as the operator approved (plan question 1). `pnpm add` took the SDK at 2.4.0, newer
+  than the 2.3.1 the stack and postarella run; none of its three upgrade notes applies
+  (no `x-mcp-header`, no `outputSchema`, no `$id`). The route logic is in
+  `server/services/mcp.ts`; `routes/mcp.ts` only wires POST, GET and DELETE to it.
+  Checks run cheapest first: method (405), `Origin` (403), token (401 or 503),
+  declared body size (413), then the SDK, which also enforces the 64 KB limit for a body
+  without a Content-Length. One `createMcpHandler` per request rather than one per
+  isolate, so the tools see this request's origin (for clone URLs) and caller (for the
+  audit line) through a closure, instead of smuggling them through the SDK's OAuth-shaped
+  `authInfo`; the cost is building a small object per request. Tool errors: a
+  `PolicyRefusal`, or an Artifacts 400, 404 or 409, becomes `isError: true` text the
+  agent can read; anything else is a server error with the message logged. Audit lines
+  are JSON like the git proxy's: `mcp` (method, status, agent label, token fingerprint)
+  and `mcp-tool` (tool, namespace, repo, label, fingerprint, result). `X-Hoard-Agent`
+  values outside `[A-Za-z0-9._@:-]{1,64}` are logged as `invalid`. `gc_status` calls
+  `discoverRepos` with the one namespace asked for, so other namespaces are neither
+  listed nor checked (no extra Artifacts operations, nothing outside the allow-list in
+  the answer). Difference from the plan, flagged: the plan says JSON responses only, but
+  the SDK's 2025 path cannot be configured that way and answers with a one-message event
+  stream (FINDINGS M3). The 2026-07-28 path is JSON. Hand-wiring the 2025 path around
+  `isLegacyRequest` to force JSON was turned down as more code for no behaviour a client
+  can tell apart.

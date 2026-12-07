@@ -62,3 +62,11 @@ Format: `- YYYY-MM-DD: what happened, what fixed it, versions involved.`
   `.void/cloudflare.json` (workers.dev subdomain), so a fresh worktree lacks it and Void
   falls back to its own hosted login. Copy those two files from the main checkout (they
   hold no secrets), or run `void connect --platform cloudflare` in the worktree.
+- 2026-12-06: **`@modelcontextprotocol/server` 2.4.0 works for a stateless Void route**
+  (hoard M3, tried where module 8.2 says "not yet tried"). Two facts for module 8.2:
+  `responseMode: "json"` only shapes 2026-07-28 answers, and the `legacy: "stateless"`
+  path always streams one SSE message when the client accepts `text/event-stream`. And a
+  hand-written 2026-07-28 request needs `params._meta` with
+  `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities`
+  plus an `Mcp-Method` header (and `Mcp-Name` for `tools/call`), or it gets `400`; useful
+  for smoke scripts that use plain `fetch`.

@@ -525,6 +525,73 @@ true`, for tests.
 Within 30 days of a move, `restore` brings a file back (or `git lfs push --all origin`
 from any clone that has the file uploads it again).
 
+## Agents (MCP)
+
+Coding agents can look at hoard repos through an MCP server at `POST /mcp`, with their
+own secret, `AGENT_ADMIN_TOKEN`. Agents never get `ADMIN_TOKEN` or `GC_TOKEN`: the agent
+token opens only `/mcp`, and the other two do not open it. The plan, including the write
+tools still to come, is `docs/roadmap/mcp.md`.
+
+What the operator sets (see "Deploy hoard"):
+
+- `AGENT_ADMIN_TOKEN`: at least 32 characters, different from `ADMIN_TOKEN` and
+  `GC_TOKEN`. Unset, `/mcp` answers `503`.
+- `AGENT_NAMESPACES`: the namespaces agents may use, comma separated. Every tool refuses
+  any other namespace before it calls Artifacts. Unset, agents can use none.
+
+Tools so far, all read-only:
+
+| Tool          | What it returns                                                                               |
+| ------------- | --------------------------------------------------------------------------------------------- |
+| `list_repos`  | One page (up to 100) of a namespace's repos, newest first, with clone URLs and `next_cursor`. |
+| `list_tokens` | A repo's tokens in every state, with id, scope and dates; never a token's value.              |
+| `gc_status`   | The namespace's repos that have LFS files in storage, and whether each repo still exists.     |
+
+### Connect Claude Code
+
+Keep the token in an environment variable, never in a chat or a committed file. In the
+shell or secret manager that starts Claude Code:
+
+```
+export HOARD_AGENT_TOKEN=<AGENT_ADMIN_TOKEN>
+```
+
+Then add hoard to the project's `.mcp.json`. Claude Code expands `${HOARD_AGENT_TOKEN}`
+when it starts, so the file holds no secret and can be committed:
+
+```json
+{
+  "mcpServers": {
+    "hoard": {
+      "type": "http",
+      "url": "https://hoard.<your-subdomain>.workers.dev/mcp",
+      "headers": {
+        "Authorization": "Bearer ${HOARD_AGENT_TOKEN}",
+        "X-Hoard-Agent": "claude-code"
+      }
+    }
+  }
+}
+```
+
+`X-Hoard-Agent` is optional: a short label (letters, digits, `. _ @ : -`, up to 64
+characters) that hoard writes into its log line for each call, so the operator can tell
+agents apart. It is a label, not a permission. Setup for other clients (Cursor, VS Code,
+Codex) is checked and added in plan step M5.
+
+### What the route refuses
+
+- Any request with an `Origin` header gets `403`, so a web page cannot use a token saved
+  in a browser. CLI agents send no `Origin`.
+- `GET` and `DELETE` get `405`: the route is stateless and offers no stream or session.
+- A body over 64 KB gets `413`.
+- claude.ai and Claude Desktop connectors cannot connect: they expect OAuth, which hoard
+  does not offer (plan question 9).
+
+Each call is logged with `void project logs` as a `mcp` line (method, status, agent
+label, token fingerprint) and, for a tool, a `mcp-tool` line (tool, namespace, repo,
+result). Never the token.
+
 ## Errors you may see
 
 | Message                                                                                                                   | Meaning                                                                                     | What to do                                                                                                               |

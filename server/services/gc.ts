@@ -302,13 +302,18 @@ export interface RepoPrefix {
 // level are repos. Names hoard would not accept (such as `.trash`) are ignored. Asks
 // Artifacts about each repo; only a 404 means "orphan", any other error leaves the repo
 // out of the answer so a hiccup can never turn a live repo into garbage.
+//
+// `onlyNamespace` limits the work to one namespace (the agents' gc_status tool), so other
+// namespaces are neither listed nor checked, and cost no Artifacts calls.
 export async function discoverRepos(
   r2: R2Settings,
   api: ArtifactsApiSettings,
+  onlyNamespace?: string,
 ): Promise<{ repos: RepoPrefix[]; unchecked: string[] }> {
   const repos: RepoPrefix[] = [];
   const unchecked: string[] = [];
-  for (const namespace of await listChildNames(r2, "")) {
+  const namespaces = onlyNamespace === undefined ? await listChildNames(r2, "") : [onlyNamespace];
+  for (const namespace of namespaces) {
     if (!isValidNamespace(namespace)) continue;
     for (const repo of await listChildNames(r2, `${namespace}/`)) {
       if (!isValidRepoName(repo)) continue;

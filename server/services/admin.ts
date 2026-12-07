@@ -322,19 +322,31 @@ export function handleListRepos(request: Request, settings: AdminSettings): Prom
     const cursor = parseRepoCursor(query.get("cursor"));
     if (cursor === undefined) return errorResponse(400, "cursor must be a next_cursor value");
 
-    const page = await listRepos(settings.api, namespace, limit, cursor);
-    if (cursor === null && page.repos.length === 0) {
-      if (!(await namespaceExists(settings.api, namespace))) {
-        return errorResponse(404, `namespace ${namespace} does not exist`);
-      }
-    }
-
-    return json(200, {
-      namespace,
-      repos: page.repos.map((repo) => describeRepo(request.url, namespace, repo)),
-      next_cursor: page.cursor,
-    });
+    const page = await listRepoPage(settings.api, request.url, namespace, limit, cursor);
+    if (page === null) return errorResponse(404, `namespace ${namespace} does not exist`);
+    return json(200, page);
   });
+}
+
+// One page of a namespace's repos as hoard describes them, or null when the namespace
+// does not exist. Shared by GET /admin/repos and the agents' list_repos tool. Inputs must
+// be validated already.
+export async function listRepoPage(
+  api: ArtifactsApiSettings,
+  requestUrl: string,
+  namespace: string,
+  limit: number,
+  cursor: string | null,
+) {
+  const page = await listRepos(api, namespace, limit, cursor);
+  if (cursor === null && page.repos.length === 0 && !(await namespaceExists(api, namespace))) {
+    return null;
+  }
+  return {
+    namespace,
+    repos: page.repos.map((repo) => describeRepo(requestUrl, namespace, repo)),
+    next_cursor: page.cursor,
+  };
 }
 
 // One repo in a list answer. `parent` is the repo it was forked from, or null; a repo

@@ -1,0 +1,270 @@
+// The MCP route for agents, POST /mcp (docs/roadmap/mcp.md). Agents manage hoard repos
+// through it with AGENT_ADMIN_TOKEN, and never hold ADMIN_TOKEN or GC_TOKEN.
+//
+// Transport: streamable HTTP, stateless, with the official SDK's createMcpHandler. Each
+// request gets a fresh MCP server, so nothing is kept between requests and no Durable
+// Object is needed (plan section 2). `legacy: "stateless"` also serves clients still on
+// the 2025 protocol (postarella DECISIONS 2026-10-23).
+//
+// Order of checks, cheapest first, so a stranger costs one Worker request and nothing
+// else: method, Origin, token, body size, and only then the SDK parses the body.
+//
+// Tools stay thin: check the input, run the agent policy (agent-policy.ts), call the same
+// services the admin and GC routes use, and return JSON text. M3 has the read-only tools;
+// the write tools come in M4.
+
+import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import { checkAgentAuth } from "./admin-auth.ts";
+import { listRepoPage, parseRepoCursor } from "./admin.ts";
+import { checkAgentNamespace, PolicyRefusal, type AgentSettings } from "./agent-policy.ts";
+import { ArtifactsApiError, listTokens } from "./artifacts-api.ts";
+import { discoverRepos } from "./gc.ts";
+import { isValidNamespace, isValidRepoName } from "../names.ts";
+import { describeAuthorization } from "../redact.ts";
+
+// Largest request body accepted, in bytes. MCP requests from agents are small JSON-RPC
+// messages; the SDK's own default is 4 MiB (plan section 5).
+export const MAX_MCP_BODY_BYTES = 64 * 1024;
+
+// Repos per list_repos page: the plan's page size, which is also the most an agent may
+// ask for (plan section 4).
+export const AGENT_REPO_PAGE_SIZE = 100;
+
+// The names of the tools M3 offers. A test checks tools/list against this list, so a tool
+// cannot appear by accident.
+export const READ_ONLY_TOOLS = ["list_repos", "list_tokens", "gc_status"] as const;
+
+// What the audit lines say about the caller. Never the token itself.
+interface Caller {
+  // The X-Hoard-Agent header, a self-declared label for the logs only, never authority.
+  agent: string | null;
+  // The Authorization header's scheme and fingerprint (redact.ts).
+  auth: string;
+}
+
+// --- the route -------------------------------------------------------------------------
+
+export async function handleMcp(request: Request, settings: AgentSettings): Promise<Response> {
+  const caller: Caller = {
+    agent: readAgentLabel(request.headers.get("x-hoard-agent")),
+    auth: await describeAuthorization(request.headers.get("authorization")),
+  };
+  const response = await answerMcp(request, settings, caller);
+  logLine({ at: "mcp", method: request.method, status: response.status, ...caller });
+  return response;
+}
+
+async function answerMcp(request: Request, settings: AgentSettings, caller: Caller) {
+  // Stateless: no server-to-client stream (GET) and no session to end (DELETE). The MCP
+  // specification allows 405 for both.
+  if (request.method !== "POST") {
+    return textResponse(405, "method not allowed; MCP clients POST to /mcp", { allow: "POST" });
+  }
+  // The MCP specification asks servers to check Origin. CLI agents send none, so any
+  // Origin means a browser, and a web page must not be able to use a stored token.
+  if (request.headers.get("origin") !== null) {
+    return textResponse(403, "browser requests are not accepted on /mcp");
+  }
+  const auth = await checkAgentAuth(
+    request.headers.get("authorization"),
+    settings.agentToken,
+    settings.others,
+  );
+  if (auth === "misconfigured") {
+    return textResponse(503, "the agent route is disabled: AGENT_ADMIN_TOKEN is not set up");
+  }
+  if (auth === "unauthenticated") {
+    return textResponse(401, "agent token required", {
+      "www-authenticate": 'Bearer realm="hoard agents"',
+    });
+  }
+  const declaredLength = Number(request.headers.get("content-length") ?? "0");
+  if (declaredLength > MAX_MCP_BODY_BYTES) {
+    return textResponse(413, `request body over ${MAX_MCP_BODY_BYTES} bytes`);
+  }
+
+  // One handler per request, so the tools can see this request's origin (for remotes)
+  // and caller (for the audit line). The SDK also enforces the body limit itself, for a
+  // body sent without a Content-Length.
+  const handler = createMcpHandler(() => createHoardMcpServer(settings, request.url, caller), {
+    legacy: "stateless",
+    responseMode: "json",
+    maxRequestBodySize: MAX_MCP_BODY_BYTES,
+  });
+  return handler.fetch(request);
+}
+
+// Accepts a short label made of plain characters. Anything else is logged as "invalid"
+// rather than copied into the logs as is.
+export function readAgentLabel(value: string | null): string | null {
+  if (value === null || value === "") return null;
+  return /^[A-Za-z0-9._@:-]{1,64}$/.test(value) ? value : "invalid";
+}
+
+function textResponse(status: number, message: string, headers: Record<string, string> = {}) {
+  return new Response(message + "\n", {
+    status,
+    headers: {
+      "content-type": "text/plain; charset=utf-8",
+      "cache-control": "no-store",
+      ...headers,
+    },
+  });
+}
+
+function logLine(fields: Record<string, unknown>): void {
+  console.log(JSON.stringify(fields));
+}
+
+// --- the tools -------------------------------------------------------------------------
+
+const namespaceInput = z
+  .string()
+  .describe("The hoard namespace, for example the team's namespace. Agents may use only some.");
+const repoInput = z.string().describe("The repo name inside the namespace.");
+
+export function createHoardMcpServer(
+  settings: AgentSettings,
+  requestUrl: string,
+  caller: Caller,
+): McpServer {
+  const server = new McpServer({ name: "hoard", version: "0.1.0" });
+  const run = (tool: string, target: Target, work: () => Promise<unknown>) =>
+    runTool(tool, target, caller, work);
+
+  server.registerTool(
+    "list_repos",
+    {
+      description:
+        "List one page of a namespace's repos, newest first, with each repo's clone URL " +
+        "(remote), its parent if it is a fork, and its dates. When next_cursor is not null, " +
+        "call again with it as cursor for the next page.",
+      inputSchema: z.object({
+        namespace: namespaceInput,
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(AGENT_REPO_PAGE_SIZE)
+          .optional()
+          .describe(
+            `Repos per page, 1 to ${AGENT_REPO_PAGE_SIZE}. Default ${AGENT_REPO_PAGE_SIZE}.`,
+          ),
+        cursor: z
+          .string()
+          .optional()
+          .describe("next_cursor from the previous answer. Any other value restarts at page 1."),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    ({ namespace, limit, cursor }) =>
+      run("list_repos", { namespace }, async () => {
+        checkNamespaceInput(settings, namespace);
+        const pageCursor = parseRepoCursor(cursor ?? null);
+        if (pageCursor === undefined) {
+          throw new PolicyRefusal("cursor must be a next_cursor value from list_repos");
+        }
+        const page = await listRepoPage(
+          settings.api,
+          requestUrl,
+          namespace,
+          limit ?? AGENT_REPO_PAGE_SIZE,
+          pageCursor,
+        );
+        if (page === null) throw new PolicyRefusal(`namespace ${namespace} does not exist`);
+        return page;
+      }),
+  );
+
+  server.registerTool(
+    "list_tokens",
+    {
+      description:
+        "List a repo's tokens in every state (active, expired, revoked) with id, scope and " +
+        "dates. Token values are never shown after they are minted.",
+      inputSchema: z.object({ namespace: namespaceInput, repo: repoInput }),
+      annotations: { readOnlyHint: true },
+    },
+    ({ namespace, repo }) =>
+      run("list_tokens", { namespace, repo }, async () => {
+        checkNamespaceInput(settings, namespace);
+        checkRepoInput(repo);
+        return { namespace, repo, tokens: await listTokens(settings.api, namespace, repo) };
+      }),
+  );
+
+  server.registerTool(
+    "gc_status",
+    {
+      description:
+        "List the repos in a namespace that have LFS files in storage, and whether each repo " +
+        "still exists. A repo that no longer exists has orphaned files that garbage " +
+        "collection removes. `unchecked` names repos that could not be checked this time.",
+      inputSchema: z.object({ namespace: namespaceInput }),
+      annotations: { readOnlyHint: true },
+    },
+    ({ namespace }) =>
+      run("gc_status", { namespace }, async () => {
+        checkNamespaceInput(settings, namespace);
+        const found = await discoverRepos(settings.r2, settings.api, namespace);
+        return { namespace, ...found };
+      }),
+  );
+
+  return server;
+}
+
+function checkNamespaceInput(settings: AgentSettings, namespace: string): void {
+  if (!isValidNamespace(namespace)) {
+    throw new PolicyRefusal(
+      "namespace must be 2 to 63 characters: a letter or digit, then letters, digits, . _ -",
+    );
+  }
+  checkAgentNamespace(settings, namespace);
+}
+
+function checkRepoInput(repo: string): void {
+  if (!isValidRepoName(repo)) {
+    throw new PolicyRefusal(
+      "repo must be 1 to 100 characters: a letter or digit, then letters, digits, . _ -",
+    );
+  }
+}
+
+// What a tool call acted on, for the audit line.
+interface Target {
+  namespace?: string;
+  repo?: string;
+}
+
+// Runs one tool and writes its audit line. A PolicyRefusal, or an Artifacts answer that
+// names the caller's mistake (400, 404, 409), becomes a tool error the agent can read and
+// explain. Anything else is a server error: the SDK answers with a generic error, and the
+// log keeps the message, which never holds a credential (artifacts-api.ts, presign.ts).
+async function runTool(tool: string, target: Target, caller: Caller, work: () => Promise<unknown>) {
+  let result: "ok" | "refused" | "error" = "error";
+  try {
+    const answer = await work();
+    result = "ok";
+    return { content: [{ type: "text" as const, text: JSON.stringify(answer, null, 2) }] };
+  } catch (error) {
+    const message = readableError(error);
+    if (message === null) {
+      console.error(`mcp ${tool}: ${error instanceof Error ? error.message : "error"}`);
+      throw error;
+    }
+    result = "refused";
+    return { content: [{ type: "text" as const, text: message }], isError: true };
+  } finally {
+    logLine({ at: "mcp-tool", tool, ...target, ...caller, result });
+  }
+}
+
+function readableError(error: unknown): string | null {
+  if (error instanceof PolicyRefusal) return error.message;
+  if (error instanceof ArtifactsApiError && [400, 404, 409].includes(error.status)) {
+    return `Artifacts: ${error.message}`;
+  }
+  return null;
+}
