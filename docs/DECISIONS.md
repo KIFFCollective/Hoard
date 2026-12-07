@@ -608,3 +608,13 @@ Entries by period, for finding things quickly:
   operator sweeps a repo that truly has no references, after checking it. Tradeoff,
   flagged: the guard catches an empty list only. A tampered mark step that prints one
   real oid still passes; batch B (a fresh sandbox per repo) is the fix for that.
+- 2026-12-06: Garbage collection at scale (`docs/roadmap/gc-scale.md`, approved on PR #20).
+  A weekly planner starts one Workflow instance per due repo, each marking and sweeping in
+  a fresh sandbox, with a concurrency of 10 (under 1,000 repos expected during incubation).
+  A repo is due after a push (`last_push_at`), when an upload's grace has passed, when a
+  young unreferenced object comes of age, or after 30 days without a mark. Dirty state
+  lives in a D1 table, chosen over KV and R2: all three cost about nothing at 10,000 repos,
+  but D1 answers "which repos are due" with one query and makes the two writers (LFS batch
+  route and Workflow) atomic, while KV hits the 1,000 operations per invocation limit and
+  R2 needs a GET per repo. Artifacts `pushed` events are left out because they need one
+  subscription per repo.
