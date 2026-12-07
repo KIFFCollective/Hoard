@@ -13,6 +13,7 @@ export default defineConfig({
       ".agents/**",
       ".claude/**",
       "dist/**",
+      "db/migrations/**",
     ],
   },
   // `vp check` type-checks .ts files only when both options are on (Vite+ docs).
