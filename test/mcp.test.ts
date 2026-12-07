@@ -428,7 +428,12 @@ describe("gc_last_report", () => {
       agentSettings().r2,
       LAST_REPORT_KEY,
       buildRunReport(
-        { mode: "sweep", outcomes: [{ repo: "team/brie", result: "orphan" }], unchecked: [] },
+        {
+          mode: "sweep",
+          outcomes: [{ repo: "team/brie", result: "orphan" }],
+          unchecked: [],
+          running: [],
+        },
         at,
         at,
       ),
