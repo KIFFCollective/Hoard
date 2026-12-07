@@ -11,6 +11,7 @@ import {
   selectCandidates,
   sweepRepo,
   compareByOid,
+  MAX_MARK_AGE_MS,
   type GcSettings,
 } from "../server/services/gc.ts";
 import { GRACE_MS, REFRESH_AGE_MS, trashKey, TRASH_PREFIX } from "../server/services/gc-policy.ts";
@@ -257,26 +258,115 @@ describe("restoreObjects", () => {
   });
 });
 
+// Answers Artifacts' list repos route from a map of namespace to repo names, in pages of
+// `pageSize`. A namespace mapped to a status number fails with that status.
+function fakeRepoList(
+  namespaces: Record<string, string[] | number>,
+  pageSize = 200,
+): (request: Request) => Response {
+  return (request) => {
+    const url = new URL(request.url);
+    const namespace = url.pathname.split("/").at(-2) ?? "";
+    const answer = namespaces[namespace] ?? [];
+    if (typeof answer === "number") {
+      return Response.json({ success: false, errors: [{ message: "nope" }] }, { status: answer });
+    }
+    const start = Number(url.searchParams.get("cursor") ?? "0");
+    const page = answer.slice(start, start + pageSize).map((name) => ({ name }));
+    const full = page.length === pageSize;
+    return Response.json({
+      success: true,
+      result: page,
+      result_info: full ? { cursor: String(start + pageSize) } : {},
+    });
+  };
+}
+
 describe("discoverRepos", () => {
-  test("finds repos from R2 prefixes, ignores .trash, and treats only a 404 as an orphan", async () => {
+  test("finds repos from R2 prefixes and checks them against the REST list", async () => {
     r2.put(key(1), 1, now);
     r2.put(`team/gone/${oid(1)}`, 1, now);
-    r2.put(`team/flaky/${oid(1)}`, 1, now);
     r2.put(`.trash/team/cheese/${oid(1)}`, 1, now);
-    r2.other = (request) => {
-      const repo = new URL(request.url).pathname.split("/").at(-1);
-      if (repo === "cheese") return Response.json({ success: true, result: { name: "cheese" } });
-      return Response.json(
-        { success: false, errors: [{ message: "nope" }] },
-        { status: repo === "gone" ? 404 : 500 },
-      );
-    };
+    r2.other = fakeRepoList({ team: ["cheese", "never-uploaded"] });
     const { repos, unchecked } = await discoverRepos(settings.r2, settings.api);
     expect(repos).toEqual([
       { namespace: "team", repo: "cheese", exists: true },
       { namespace: "team", repo: "gone", exists: false },
     ]);
-    expect(unchecked).toEqual(["team/flaky"]);
+    expect(unchecked).toEqual([]);
+  });
+
+  test("follows the list's pages before deciding a repo is an orphan", async () => {
+    r2.put(`team/r3/${oid(1)}`, 1, now);
+    r2.put(`team/r9/${oid(1)}`, 1, now);
+    const names = Array.from({ length: 5 }, (_, i) => `r${i}`);
+    r2.other = fakeRepoList({ team: names }, 2);
+    const { repos } = await discoverRepos(settings.r2, settings.api);
+    expect(repos).toEqual([
+      { namespace: "team", repo: "r3", exists: true },
+      { namespace: "team", repo: "r9", exists: false },
+    ]);
+  });
+
+  test("a failed list leaves that namespace's repos unchecked, never orphaned", async () => {
+    r2.put(key(1), 1, now);
+    r2.put(`flaky/one/${oid(1)}`, 1, now);
+    r2.put(`flaky/two/${oid(1)}`, 1, now);
+    r2.other = fakeRepoList({ team: ["cheese"], flaky: 500 });
+    const { repos, unchecked } = await discoverRepos(settings.r2, settings.api);
+    expect(repos).toEqual([{ namespace: "team", repo: "cheese", exists: true }]);
+    expect(unchecked).toEqual(["flaky/one", "flaky/two"]);
+  });
+
+  test("onlyNamespace lists and checks one namespace", async () => {
+    r2.put(key(1), 1, now);
+    r2.put(`other/x/${oid(1)}`, 1, now);
+    r2.other = fakeRepoList({ team: ["cheese"], other: 500 });
+    const { repos, unchecked } = await discoverRepos(settings.r2, settings.api, "team");
+    expect(repos).toEqual([{ namespace: "team", repo: "cheese", exists: true }]);
+    expect(unchecked).toEqual([]);
+  });
+});
+
+describe("mark age and young objects", () => {
+  test("a sweep refuses a reference list made more than 1 hour ago", async () => {
+    r2.put(key(1), 20, now);
+    const old = new Date(now.getTime() - MAX_MARK_AGE_MS - 1);
+    await expect(
+      sweepRepo(settings.r2, "team", "cheese", new Set(), {
+        ...sweepOptions,
+        mode: "sweep",
+        markedAt: old,
+      }),
+    ).rejects.toThrow("more than 1 hour old");
+    expect(r2.objects.has(key(1))).toBe(true);
+
+    const fresh = new Date(now.getTime() - MAX_MARK_AGE_MS);
+    const report = await sweepRepo(settings.r2, "team", "cheese", new Set(), {
+      ...sweepOptions,
+      mode: "sweep",
+      markedAt: fresh,
+    });
+    expect(report.objects_moved).toBe(1);
+  });
+
+  test("the report names the oldest young unreferenced object", async () => {
+    const day = 24 * 60 * 60 * 1000;
+    r2.put(key(1), 3, now);
+    r2.put(key(2), 5, now);
+    r2.put(key(3), 9, now);
+    const report = await sweepRepo(settings.r2, "team", "cheese", new Set([oid(3)]), {
+      ...sweepOptions,
+      mode: "report",
+    });
+    expect(report.objects_young).toBe(2);
+    expect(report.oldest_young_last_modified).toBe(new Date(now.getTime() - 5 * day).toISOString());
+
+    const none = await sweepRepo(settings.r2, "team", "cheese", new Set([oid(1), oid(2), oid(3)]), {
+      ...sweepOptions,
+      mode: "report",
+    });
+    expect(none.oldest_young_last_modified).toBeNull();
   });
 });
 

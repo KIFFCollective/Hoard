@@ -353,10 +353,9 @@ describe("tools", () => {
     r2.put(`team/cheese/${"a".repeat(64)}`, 1, now);
     r2.put(`team/gone/${"b".repeat(64)}`, 1, now);
     r2.put(`secret-ns/hidden/${"c".repeat(64)}`, 1, now);
-    r2.other = (request) =>
-      request.url.endsWith("/repos/gone")
-        ? Response.json({ result: null, success: false, errors: [] }, { status: 404 })
-        : Response.json({ result: { name: "cheese" }, success: true, errors: [] });
+    // The REST list of the namespace's repos: "gone" is not in it, so it is an orphan.
+    r2.other = () =>
+      Response.json({ result: [{ name: "cheese" }], success: true, errors: [], result_info: {} });
     r2.install();
 
     const result = await callTool("gc_status", { namespace: "team" });

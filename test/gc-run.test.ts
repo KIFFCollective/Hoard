@@ -28,6 +28,7 @@ function emptyReport(namespace: string, repo: string, mode: GcMode): SweepReport
     objects_referenced: 0,
     objects_young: 0,
     objects_malformed: 0,
+    oldest_young_last_modified: null,
     candidates: [{ oid: oid(9), size: 3, last_modified: "2026-01-01T00:00:00.000Z" }],
     candidate_bytes: 3,
     objects_moved: 0,
