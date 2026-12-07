@@ -2,7 +2,7 @@
 // only, never in CI. Speaks plain JSON-RPC over fetch, the way an MCP client does, once
 // with protocol 2025-11-25 and once with 2026-07-28, against a running hoard:
 //
-//   - tools/list is exactly the eight tools;
+//   - tools/list is exactly the nine tools;
 //   - list_repos, create_repo (blank), a real git and git-lfs push and clone with the
 //     returned token, mint_token, list_tokens, revoke_token, fork_repo and
 //     copy_from_parent;
@@ -55,6 +55,7 @@ const EXPECTED_TOOLS = [
   "copy_from_parent",
   "create_repo",
   "fork_repo",
+  "gc_last_report",
   "gc_status",
   "list_repos",
   "list_tokens",
@@ -348,7 +349,7 @@ async function runProtocol(protocol: Protocol): Promise<string | null> {
     .sort();
   check(
     names.join() === EXPECTED_TOOLS.join(),
-    "tools/list is exactly the eight tools",
+    "tools/list is exactly the nine tools",
     names.join(","),
   );
 
@@ -459,6 +460,15 @@ async function runProtocol(protocol: Protocol): Promise<string | null> {
   check(
     found.some((r) => r.repo === repo && r.exists),
     "gc_status lists the repo with LFS files",
+  );
+
+  // Before the first weekly run there is no report; either answer is a working tool.
+  const last = await tool(protocol, "gc_last_report", { namespace: NAMESPACE });
+  check(
+    (!last.isError && Array.isArray(last.json.repos)) ||
+      last.text.includes("no garbage collection report yet"),
+    "gc_last_report answers",
+    last.isError ? last.text : "a report was found",
   );
   return repo;
 }

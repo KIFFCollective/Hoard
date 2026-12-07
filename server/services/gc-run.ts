@@ -15,12 +15,20 @@
 //   - No new repo is started after 10 minutes, so the run ends inside the 15 minute limit
 //     of a cron invocation (and the sweep's one hour limit, gc.ts).
 //   - The sandbox is destroyed at the end, whatever happened.
+//   - At the end the run saves a small report (counts only, no oids and no error text)
+//     to LAST_REPORT_KEY, so agents can read it through the MCP route (plan M6). A failed
+//     save is logged and does not fail the run.
 
 import { parseOidLines, type GcMode, type RepoPrefix, type SweepReport } from "./gc.ts";
 
 export const MARK_BUDGET_MS = 10 * 60 * 1000;
 export const MARK_TIMEOUT_MS = 5 * 60 * 1000;
 export const READ_TOKEN_TTL_SECONDS = 10 * 60;
+
+// Where the last run's report lives in the LFS bucket. `.gc` is not a valid namespace, so
+// garbage collection never takes it for a repo prefix (gc.ts, discoverRepos), and the
+// `.trash/` lifecycle rule does not touch it. Each run replaces it.
+export const LAST_REPORT_KEY = ".gc/last-run.json";
 
 // The part of a Void sandbox the run uses.
 export interface SandboxLike {
@@ -47,6 +55,8 @@ export interface GcRunDeps {
   // marking.
   getSandbox(): Promise<SandboxLike>;
   now(): Date;
+  // Saves the run's report (LAST_REPORT_KEY in production).
+  saveReport(report: GcRunReport): Promise<void>;
   // Shuffles the repo order, so repos that did not fit this week are reached next week.
   shuffle<T>(items: T[]): T[];
 }
@@ -63,6 +73,60 @@ export interface GcRunSummary {
   mode: GcMode;
   outcomes: RepoOutcome[];
   unchecked: string[];
+}
+
+// The saved report: one line of counts per repo. It leaves out oids and error text on
+// purpose: agents read it, and error text can hold another service's raw answer (plan
+// section 2.1). Operators find the details in the run's log lines.
+export interface GcRunReport {
+  started_at: string;
+  finished_at: string;
+  mode: GcMode;
+  repos: GcRepoReport[];
+  // "namespace/repo" names Artifacts could not be asked about this run.
+  unchecked: string[];
+}
+
+export interface GcRepoReport {
+  repo: string;
+  result: RepoOutcome["result"];
+  listed?: number;
+  referenced?: number;
+  young?: number;
+  candidates?: number;
+  candidate_bytes?: number;
+  moved?: number;
+  more_candidates_remaining?: boolean;
+  failed_to_move?: boolean;
+}
+
+export function buildRunReport(
+  summary: GcRunSummary,
+  startedAt: Date,
+  finishedAt: Date,
+): GcRunReport {
+  return {
+    started_at: startedAt.toISOString(),
+    finished_at: finishedAt.toISOString(),
+    mode: summary.mode,
+    repos: summary.outcomes.map(({ repo, result, report }) =>
+      report === undefined
+        ? { repo, result }
+        : {
+            repo,
+            result,
+            listed: report.objects_listed,
+            referenced: report.objects_referenced,
+            young: report.objects_young,
+            candidates: report.candidates.length,
+            candidate_bytes: report.candidate_bytes,
+            moved: report.objects_moved,
+            more_candidates_remaining: report.more_candidates_remaining,
+            failed_to_move: report.failure !== null,
+          },
+    ),
+    unchecked: summary.unchecked,
+  };
 }
 
 function decode(buffer: ArrayBuffer): string {
@@ -139,6 +203,11 @@ export async function runGc(deps: GcRunDeps): Promise<GcRunSummary> {
       unchecked: unchecked.length,
     }),
   );
+  try {
+    await deps.saveReport(buildRunReport(summary, startedAt, deps.now()));
+  } catch (error) {
+    console.error(`gc-run: report not saved: ${error instanceof Error ? error.message : "error"}`);
+  }
   return summary;
 }
 

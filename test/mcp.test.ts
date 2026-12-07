@@ -258,6 +258,7 @@ describe("tools", () => {
       ["list_repos", { namespace: "other" }],
       ["list_tokens", { namespace: "other", repo: "cheese" }],
       ["gc_status", { namespace: "other" }],
+      ["gc_last_report", { namespace: "other" }],
     ] as const) {
       const result = await callTool(tool, args);
       expect(result.isError, tool).toBe(true);
@@ -369,6 +370,75 @@ describe("tools", () => {
       unchecked: [],
     });
     expect(r2.log.join(" ")).not.toContain("secret-ns");
+  });
+});
+
+describe("gc_last_report", () => {
+  test("returns only the asked namespace's lines from the saved report", async () => {
+    const r2 = new FakeR2("lfs-bucket");
+    r2.bodies.set(
+      ".gc/last-run.json",
+      JSON.stringify({
+        started_at: "2026-12-13T03:00:00.000Z",
+        finished_at: "2026-12-13T03:04:00.000Z",
+        mode: "report",
+        repos: [
+          { repo: "team/cheese", result: "marked", candidates: 2 },
+          { repo: "secret-ns/hidden", result: "marked", candidates: 9 },
+          { repo: "teamx/other", result: "orphan" },
+        ],
+        unchecked: ["team/flaky", "secret-ns/x"],
+      }),
+    );
+    r2.install();
+    const result = await callTool("gc_last_report", { namespace: "team" });
+    expect(result.isError).toBe(false);
+    expect(JSON.parse(result.text)).toEqual({
+      namespace: "team",
+      started_at: "2026-12-13T03:00:00.000Z",
+      finished_at: "2026-12-13T03:04:00.000Z",
+      mode: "report",
+      repos: [{ repo: "team/cheese", result: "marked", candidates: 2 }],
+      unchecked: ["team/flaky"],
+    });
+    expect(result.text).not.toContain("secret-ns");
+  });
+
+  test("before the first run it says there is no report yet", async () => {
+    new FakeR2("lfs-bucket").install();
+    const result = await callTool("gc_last_report", { namespace: "team" });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("no garbage collection report yet");
+  });
+
+  test("a namespace outside AGENT_NAMESPACES is refused before reading R2", async () => {
+    const r2 = new FakeR2("lfs-bucket");
+    r2.install();
+    const result = await callTool("gc_last_report", { namespace: "other" });
+    expect(result.isError).toBe(true);
+    expect(r2.log).toEqual([]);
+  });
+
+  test("the GC run's saved report is what the tool reads", async () => {
+    const r2 = new FakeR2("lfs-bucket");
+    r2.install();
+    const { putJson } = await import("../server/services/presign.ts");
+    const { buildRunReport, LAST_REPORT_KEY } = await import("../server/services/gc-run.ts");
+    const at = new Date("2026-12-13T03:00:00.000Z");
+    await putJson(
+      agentSettings().r2,
+      LAST_REPORT_KEY,
+      buildRunReport(
+        { mode: "sweep", outcomes: [{ repo: "team/brie", result: "orphan" }], unchecked: [] },
+        at,
+        at,
+      ),
+    );
+    const result = await callTool("gc_last_report", { namespace: "team" });
+    expect(JSON.parse(result.text)).toMatchObject({
+      mode: "sweep",
+      repos: [{ repo: "team/brie" }],
+    });
   });
 });
 

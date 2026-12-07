@@ -39,6 +39,8 @@ import {
 } from "./agent-policy.ts";
 import { ArtifactsApiError, listTokens } from "./artifacts-api.ts";
 import { discoverRepos } from "./gc.ts";
+import { LAST_REPORT_KEY, type GcRunReport } from "./gc-run.ts";
+import { getJson } from "./presign.ts";
 import { isValidNamespace, isValidRepoName, isValidTokenId } from "../names.ts";
 import { describeAuthorization } from "../redact.ts";
 
@@ -52,7 +54,12 @@ export const AGENT_REPO_PAGE_SIZE = 100;
 
 // The names of the tools M3 offers. A test checks tools/list against this list, so a tool
 // cannot appear by accident.
-export const READ_ONLY_TOOLS = ["list_repos", "list_tokens", "gc_status"] as const;
+export const READ_ONLY_TOOLS = [
+  "list_repos",
+  "list_tokens",
+  "gc_status",
+  "gc_last_report",
+] as const;
 
 // The tools that change something. Each one runs the agent policy before it acts; a test
 // checks that each refuses a namespace outside AGENT_NAMESPACES without calling anything.
@@ -244,6 +251,39 @@ export function createHoardMcpServer(
       }),
   );
 
+  server.registerTool(
+    "gc_last_report",
+    {
+      description:
+        "Summarise the last weekly garbage collection run for a namespace: when it ran, " +
+        "whether it only reported or swept, and per repo how many LFS files were listed, " +
+        "referenced, too young to touch, candidates for removal, and moved. Runs are on " +
+        "Sundays at 03:00 UTC.",
+      inputSchema: z.object({ namespace: namespaceInput }),
+      annotations: { readOnlyHint: true },
+    },
+    ({ namespace }) =>
+      run("gc_last_report", { namespace }, async () => {
+        checkNamespaceInput(settings, namespace);
+        const report = await getJson(settings.r2, LAST_REPORT_KEY);
+        if (!isRunReport(report)) {
+          throw new PolicyRefusal(
+            "no garbage collection report yet; the weekly run saves one on Sundays at 03:00 UTC",
+          );
+        }
+        // Only this namespace's lines: the report covers every namespace in the bucket.
+        const inNamespace = (repo: string) => repo.startsWith(`${namespace}/`);
+        return {
+          namespace,
+          started_at: report.started_at,
+          finished_at: report.finished_at,
+          mode: report.mode,
+          repos: report.repos.filter((line) => inNamespace(line.repo)),
+          unchecked: report.unchecked.filter(inNamespace),
+        };
+      }),
+  );
+
   registerWriteTools(server, settings, requestUrl, run);
   return server;
 }
@@ -410,6 +450,13 @@ function registerWriteTools(
 function checkWriteNames(namespace: string, name: string): void {
   const error = checkRepoNames(namespace, name);
   if (error !== null) throw new PolicyRefusal(error);
+}
+
+// The report is hoard's own file, but a missing or older shape must not crash the tool.
+function isRunReport(value: unknown): value is GcRunReport {
+  if (typeof value !== "object" || value === null) return false;
+  const report = value as Partial<GcRunReport>;
+  return Array.isArray(report.repos) && Array.isArray(report.unchecked);
 }
 
 function checkNamespaceInput(settings: AgentSettings, namespace: string): void {

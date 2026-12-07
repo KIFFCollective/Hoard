@@ -214,6 +214,32 @@ export async function copyObject(
   if (!response.ok) throw new Error(`R2 copy failed with status ${response.status}`);
 }
 
+// Writes a small JSON document (such as the garbage collection report, gc-run.ts) to a
+// key, replacing what is there. One Class A operation.
+export async function putJson(settings: R2Settings, key: string, value: unknown): Promise<void> {
+  const response = await awsClient(settings).fetch(objectUrl(settings, key).toString(), {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(value),
+  });
+  await response.body?.cancel();
+  if (!response.ok) throw new Error(`R2 PUT failed with status ${response.status}`);
+}
+
+// Reads a JSON document written by putJson, or null when the key does not exist. One
+// Class B operation. Any other answer, or a body that is not JSON, throws.
+export async function getJson(settings: R2Settings, key: string): Promise<unknown> {
+  const response = await awsClient(settings).fetch(objectUrl(settings, key).toString(), {
+    method: "GET",
+  });
+  if (response.status === 404) {
+    await response.body?.cancel();
+    return null;
+  }
+  if (!response.ok) throw new Error(`R2 GET failed with status ${response.status}`);
+  return JSON.parse(await response.text()) as unknown;
+}
+
 // Returns the stored size of an object in bytes, or null when it does not exist.
 // Any other answer from R2 throws, so callers never mistake an outage for "missing".
 export async function storedSize(settings: R2Settings, key: string): Promise<number | null> {

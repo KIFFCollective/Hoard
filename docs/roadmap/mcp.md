@@ -1,7 +1,8 @@
 # Plan: MCP access for agents
 
 Status (2026-12-06): approved by the operator, with section 8 answered. M1 to M5 are done
-and deployed (2026-12-06); the M5 run passed 64 of 64 against production. M6 is next.
+and deployed (2026-12-06); the M5 run passed 64 of 64 against production. M6 is built
+(not deployed); M7 is next.
 
 Goal: let coding agents manage hoard repos (list, create, tokens, forks) through MCP,
 without ever seeing `ADMIN_TOKEN` or `GC_TOKEN`, and without being able to lose data.
