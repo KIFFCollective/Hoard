@@ -15,10 +15,11 @@ before deploys and new resources. Finished work is recorded in the roadmaps,
   `test/test`, FINDINGS B9). The first scheduled run is Sunday 2026-12-13 03:00 UTC,
   and its `gc-candidate` and `gc-repo` lines are in `void project logs`. To sweep, set
   `GC_MODE=sweep` (in Infisical `prod:/hoard`, then `pnpm run deploy`).
-- **[Agent] MCP plan:** M1 to M5 are done and deployed (`docs/roadmap/mcp.md`); the M5
-  integration run passed 64 of 64 against production. M6 (`gc_last_report` and the
-  saved GC report) is built and not deployed; deploy it with the go-ahead (no new
-  secrets). M7 (read-only metadata tools for repo-token holders) is next.
+- **[Agent] MCP plan:** M1 to M6 are done and deployed (`docs/roadmap/mcp.md`); the M5
+  integration run passed 64 of 64 against production. M7 (repo tools on
+  `/mcp/<namespace>/<repo>` for repo-token holders) is built and checked locally, not
+  deployed; deploy it with the go-ahead (no new secrets), then run the repo tools once
+  against production with a short read token and revoke it.
 - **[Agent] Deploy security review batch C** with the go-ahead (no new secrets or
   resources): LFS batch cap of 100 and a 64 KiB body limit, `service`-only proxy logs,
   `redirect: "manual"` upstream (DECISIONS, 2026-12-06). Batches A (short-grace GC flag)
@@ -31,10 +32,8 @@ before deploys and new resources. Finished work is recorded in the roadmaps,
   `AGENT_NAMESPACES` beyond `test` and `lfsx-test-mcp` (plan question 2).
 - **[Agent] After 2026-12-13, check the first scheduled run.** Check that the container
   started, that each repo got a `gc-repo` line without `failed`, how long the run took
-  against the 15 minute cron limit, and the Containers cost in the dashboard. Once M6 is
-  deployed, also check that `.gc/last-run.json` was saved and that `gc_last_report`
-  returns it. If the
-  repos do not fit in one run, add the per-repo "last run" marker under `.gc/`
+  against the 15 minute cron limit, and the Containers cost in the dashboard. Also check
+  that `.gc/last-run.json` was saved and that `gc_last_report` returns it. If the repos do not fit in one run, add the per-repo "last run" marker under `.gc/`
   (FINDINGS R8).
 - **[Agent] Rerun `scripts/b9-integration.sh` against production** when convenient
   (`PROXY=https://hoard.<subdomain>.workers.dev`). `.env` has the production `GC_TOKEN`

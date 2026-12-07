@@ -6,6 +6,8 @@
 //   - list_repos, create_repo (blank), a real git and git-lfs push and clone with the
 //     returned token, mint_token, list_tokens, revoke_token, fork_repo and
 //     copy_from_parent;
+//   - the repo route (M7) with a minted read token: its three tools, and that it refuses
+//     the agent token and a token for another repo;
 //   - the refusals: a namespace outside AGENT_NAMESPACES, a token lifetime over 7 days,
 //     the template name, and the active token cap (5) and daily create cap (10);
 //   - then it deletes every repo it made through the admin route (unless KEEP=1).
@@ -153,6 +155,7 @@ async function rpc(
   method: string,
   params: Record<string, unknown> = {},
   token = agentToken,
+  path = "/mcp",
 ): Promise<{ status: number; result?: Record<string, unknown>; error?: unknown }> {
   const headers: Record<string, string> = {
     "content-type": "application/json",
@@ -173,7 +176,7 @@ async function rpc(
       },
     };
   }
-  const response = await fetch(`${PROXY}/mcp`, {
+  const response = await fetch(`${PROXY}${path}`, {
     method: "POST",
     headers,
     body: JSON.stringify({ jsonrpc: "2.0", id: nextId++, method, params: body }),
@@ -417,6 +420,8 @@ async function runProtocol(protocol: Protocol): Promise<string | null> {
     minted.isError ? minted.text : "",
   );
   const tokenId = typeof minted.json.token_id === "string" ? minted.json.token_id : "";
+  const readToken = typeof minted.json.token === "string" ? minted.json.token : "";
+  await checkRepoRoute(protocol, repo, readToken);
   const before = await tool(protocol, "list_tokens", { namespace: NAMESPACE, repo });
   const stateOf = (answer: ToolAnswer) =>
     (answer.json.tokens as { id: string; state: string }[] | undefined)?.find(
@@ -475,6 +480,44 @@ async function runProtocol(protocol: Protocol): Promise<string | null> {
 
 // The active token cap: mints pass while the repo has fewer than 5 active tokens (it
 // starts with the write token from create_repo), and the next one is refused.
+// The repo-token route, /mcp/<namespace>/<repo> (M7), with a read token for `repo`, which
+// holds the one LFS file pushed above.
+async function checkRepoRoute(protocol: Protocol, repo: string, readToken: string): Promise<void> {
+  const path = `/mcp/${NAMESPACE}/${repo}`;
+  const repoTool = async (name: string) => {
+    const answer = await rpc(protocol, "tools/call", { name, arguments: {} }, readToken, path);
+    const result = answer.result as
+      | { content?: { text?: string }[]; isError?: boolean }
+      | undefined;
+    const text = result?.content?.[0]?.text ?? "";
+    try {
+      return result?.isError === true ? {} : (JSON.parse(text) as Record<string, unknown>);
+    } catch {
+      return {};
+    }
+  };
+  const list = await rpc(protocol, "tools/list", {}, readToken, path);
+  const names = ((list.result?.tools ?? []) as { name: string }[]).map((t) => t.name).sort();
+  check(
+    names.join() === "lfs_usage,repo_info,token_expiry",
+    "repo route: tools/list is the three repo tools",
+    names.join(),
+  );
+  const info = await repoTool("repo_info");
+  check(info.name === repo && info.default_branch === "main", "repo route: repo_info");
+  const expiry = await repoTool("token_expiry");
+  check(
+    Array.isArray(expiry.active_tokens) && typeof expiry.your_token_expires_at === "string",
+    "repo route: token_expiry",
+  );
+  const usage = await repoTool("lfs_usage");
+  check(usage.files === 1 && usage.complete === true, "repo route: lfs_usage counts the file");
+  const agentTry = await rpc(protocol, "tools/list", {}, agentToken, path);
+  check(agentTry.status === 401, "repo route refuses the agent token", String(agentTry.status));
+  const otherRepo = await rpc(protocol, "tools/list", {}, readToken, `/mcp/${NAMESPACE}/template`);
+  check(otherRepo.status === 403, "repo route refuses another repo", String(otherRepo.status));
+}
+
 async function checkTokenCap(repo: string): Promise<void> {
   say("active token cap (5 per repo)");
   const tokens = await tool("2025-11-25", "list_tokens", { namespace: NAMESPACE, repo });

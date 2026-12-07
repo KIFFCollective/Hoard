@@ -208,6 +208,26 @@ export async function getRepo(
   };
 }
 
+// A repo's details for people and agents to read: the list fields plus the default
+// branch. Artifacts' GET /repos/:name answers with the same fields as the list, and also
+// id, description, default_branch and remote (checked 2026-12-06, FINDINGS M7).
+export interface RepoDetails extends RepoSummary {
+  default_branch: string | null;
+}
+
+export async function getRepoDetails(
+  settings: ArtifactsApiSettings,
+  namespace: string,
+  name: string,
+): Promise<RepoDetails> {
+  const repo = await callApi<Record<string, unknown>>(settings, "GET", namespace, `/repos/${name}`);
+  const branch = repo.default_branch;
+  return {
+    ...toRepoSummary(repo),
+    default_branch: typeof branch === "string" ? branch : null,
+  };
+}
+
 // Creates an empty repo with default branch `main`, the same call scripts/create-repo.sh
 // makes (FINDINGS B7: 201, or 409 when the name is taken). Like a fork, the response
 // carries a 24 hour write token that is ignored and simply expires.
