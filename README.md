@@ -643,6 +643,44 @@ Each call is logged with `void project logs` as a `mcp` line (method, status, ag
 label, token fingerprint) and, for a tool, a `mcp-tool` line (tool, namespace, repo,
 result). Never the token.
 
+### Repo tools for repo-token holders
+
+A developer who holds only a repo token (the one they clone and push with) can read
+metadata about that one repo through `POST /mcp/<namespace>/<repo>`. The agent token
+does not open this route, and a repo token does not open `/mcp`.
+
+| Tool           | What it does                                                                                     | Hint      |
+| -------------- | ------------------------------------------------------------------------------------------------ | --------- |
+| `repo_info`    | The repo's created, updated and last push times, default branch, read-only flag and fork parent. | read-only |
+| `token_expiry` | The repo's active tokens (scope, created, expires; no values or ids) and the expiry on yours.    | read-only |
+| `lfs_usage`    | How many LFS files the repo keeps and their total size, counting up to 10,000 files.             | read-only |
+
+Nothing on this route changes anything. Each request costs one check against Artifacts,
+the same one the LFS routes make: a read or write token for that repo is accepted. A
+missing token, an expired one, or one of hoard's own tokens gets `401` without that
+check. Any other token gets what Artifacts answers: `403` for a token for another repo or
+an unknown token, `401` when Artifacts asks for credentials. Past 10,000 files, `lfs_usage` answers with
+`complete: false` and counts that are a lower bound, so one call never lists more than
+10 pages from R2.
+
+For Claude Code, with the repo token in `HOARD_REPO_TOKEN`:
+
+```json
+{
+  "mcpServers": {
+    "hoard-repo": {
+      "type": "http",
+      "url": "https://hoard.<your-subdomain>.workers.dev/mcp/<namespace>/<repo>",
+      "headers": { "Authorization": "Bearer ${HOARD_REPO_TOKEN}" }
+    }
+  }
+}
+```
+
+The same refusals apply as on `/mcp` (`Origin`, method, body size). Calls are logged as
+`mcp-repo` lines (method, status, namespace, repo, token fingerprint) and `mcp-tool`
+lines.
+
 ## Errors you may see
 
 | Message                                                                                                                   | Meaning                                                                                     | What to do                                                                                                               |

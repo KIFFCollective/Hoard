@@ -5,6 +5,7 @@ import type { AdminSettings } from "./services/admin.ts";
 import { parseAgentNamespaces, type AgentSettings } from "./services/agent-policy.ts";
 import type { GcSettings } from "./services/gc.ts";
 import type { LfsSettings } from "./services/lfs.ts";
+import type { RepoMcpSettings } from "./services/mcp-repo.ts";
 
 export function lfsSettings(): LfsSettings {
   return {
@@ -33,6 +34,15 @@ export function agentSettings(): AgentSettings {
     namespaces: parseAgentNamespaces(env.AGENT_NAMESPACES),
     api: { accountId: env.ACCOUNT_ID, apiToken: env.ARTIFACTS_API_TOKEN },
     r2: lfsSettings().r2,
+  };
+}
+
+export function repoMcpSettings(): RepoMcpSettings {
+  return {
+    accountId: env.ACCOUNT_ID,
+    api: { accountId: env.ACCOUNT_ID, apiToken: env.ARTIFACTS_API_TOKEN },
+    r2: lfsSettings().r2,
+    ownSecrets: [env.ADMIN_TOKEN, env.GC_TOKEN, env.AGENT_ADMIN_TOKEN],
   };
 }
 

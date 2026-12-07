@@ -72,7 +72,7 @@ export const WRITE_TOOLS = [
 ] as const;
 
 // What the audit lines say about the caller. Never the token itself.
-interface Caller {
+export interface Caller {
   // The X-Hoard-Agent header, a self-declared label for the logs only, never authority.
   agent: string | null;
   // The Authorization header's scheme and fingerprint (redact.ts).
@@ -141,7 +141,11 @@ export function readAgentLabel(value: string | null): string | null {
   return /^[A-Za-z0-9._@:-]{1,64}$/.test(value) ? value : "invalid";
 }
 
-function textResponse(status: number, message: string, headers: Record<string, string> = {}) {
+export function textResponse(
+  status: number,
+  message: string,
+  headers: Record<string, string> = {},
+) {
   return new Response(message + "\n", {
     status,
     headers: {
@@ -152,7 +156,7 @@ function textResponse(status: number, message: string, headers: Record<string, s
   });
 }
 
-function logLine(fields: Record<string, unknown>): void {
+export function logLine(fields: Record<string, unknown>): void {
   console.log(JSON.stringify(fields));
 }
 
@@ -477,7 +481,7 @@ function checkRepoInput(repo: string): void {
 }
 
 // What a tool call acted on, for the audit line.
-interface Target {
+export interface Target {
   namespace?: string;
   repo?: string;
 }
@@ -486,7 +490,12 @@ interface Target {
 // names the caller's mistake (400, 404, 409), becomes a tool error the agent can read and
 // explain. Anything else is a server error: the SDK answers with a generic error, and the
 // log keeps the message, which never holds a credential (artifacts-api.ts, presign.ts).
-async function runTool(tool: string, target: Target, caller: Caller, work: () => Promise<unknown>) {
+export async function runTool(
+  tool: string,
+  target: Target,
+  caller: Caller,
+  work: () => Promise<unknown>,
+) {
   let result: "ok" | "refused" | "error" = "error";
   try {
     const answer = await work();

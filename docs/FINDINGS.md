@@ -2443,3 +2443,35 @@ fixed it.
 
 The `vp dev` console output did not reach the background task's output file, so the new
 `service` log field was checked by unit test only (`test/git-proxy.test.ts`).
+
+## MCP M6 deploy and M7 repo tools (2026-12-06)
+
+### M6 deploy
+
+After PR #16 merged, with Ringmaster's go-ahead: `pnpm run deploy` from `main` at
+`6bd313c`. Smoke check 17 of 17: the earlier 14 checks with the tool list now expecting
+`gc_last_report`, a new check that `gc_last_report` answers "no garbage collection report
+yet" (no run has saved one), and the LFS download and token revoke pair.
+
+### Artifacts' repo details
+
+`GET /accounts/:id/artifacts/namespaces/test/repos/test` with the API token answered 200
+with these fields: `id`, `name`, `description`, `default_branch`, `created_at`,
+`updated_at`, `last_push_at`, `source`, `read_only`, `remote`. So the list fields
+(`toRepoSummary`) plus `default_branch`. `repo_info` returns those and leaves out `id`,
+`description` and `remote`.
+
+### Local run of the repo route
+
+`vp dev` with the development `.env`, routing: `/mcp` and `/mcp/<namespace>/<repo>` both
+resolve (`routes/mcp.ts` beside `routes/mcp/[namespace]/[repo].ts`); `GET` on either is
+`405`; `/mcp/team` is `404`; `POST` without a token is `401` on both. Then with a 5 minute
+`read` token for `test/test`, minted with the REST API and revoked afterwards (`200`):
+
+```
+tools/list 200 repo_info,token_expiry,lfs_usage
+repo_info 200 created 2026-11-07, last_push_at null, source null, default_branch main
+token_expiry 200 your_token_expires_at matches the one active read token
+lfs_usage 200 files 11, bytes 230693891, complete true
+same token on /mcp/test/template 403
+```

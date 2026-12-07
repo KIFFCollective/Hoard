@@ -568,3 +568,22 @@ Entries by period, for finding things quickly:
   already allowed to do. A limit would need a Workers Rate Limiting binding, which is a
   new resource and a design change, and the operator decided against new rate limiting.
   Revisit if hoard gets a public or unauthenticated route, or if logs show abuse.
+- 2026-12-06 (MCP M7, repo-token tools): repo-token holders get their own route,
+  `POST /mcp/<namespace>/<repo>`, not `/mcp`. A repo token does not say which repo it
+  is for and Artifacts has no API to ask, so the repo has to come from the URL, and a
+  separate route keeps `/mcp` the agent token's only door (plan section 3). The token is
+  checked with the Git endpoint read check the LFS routes use (`artifacts-access.ts`): one
+  Artifacts request per MCP request, read is enough because write tokens also clone
+  (FINDINGS R5), and Bearer and Basic both work. Before that check, the route refuses
+  without calling Artifacts: no token, an expired label, and any of hoard's own tokens
+  (`ADMIN_TOKEN`, `GC_TOKEN`, `AGENT_ADMIN_TOKEN`), so hoard never sends its own secrets to
+  Artifacts as if they were repo tokens. The route is not limited to `AGENT_NAMESPACES`:
+  that list limits the shared agent token, while a repo token already reaches all of its
+  repo's content, and this route shows less than a clone. Three tools, all read-only and
+  all about the URL's repo only: `repo_info` (the list fields plus default branch; no
+  `remote` or `id`), `token_expiry` (active tokens' scope and dates, no ids or values,
+  plus the label on the caller's own token, which is a hint, token-expiry.ts) and
+  `lfs_usage`. Flagged tradeoff: `lfs_usage` lists at most 10 R2 pages (10,000 files) per
+  call and then says `complete: false`, because a repo-token holder can call it as often as
+  they like and each page is a Class A operation; an exact count for larger repos would
+  need a stored counter kept by the LFS routes, which is new state and a design change.
