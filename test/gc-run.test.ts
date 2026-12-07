@@ -4,6 +4,7 @@ import {
   MARK_BUDGET_MS,
   runGc,
   type GcRunDeps,
+  type GcRunReport,
   type SandboxLike,
 } from "../server/services/gc-run.ts";
 
@@ -39,6 +40,7 @@ interface Harness {
   deps: GcRunDeps;
   runs: { argv: string[]; env: Record<string, string> }[];
   swept: { repo: string; referenced: string[]; mode: GcMode }[];
+  saved: GcRunReport[];
   destroyed: () => number;
   sandboxStarts: () => number;
   clock: { ms: number };
@@ -52,6 +54,7 @@ function harness(
 ): Harness {
   const runs: Harness["runs"] = [];
   const swept: Harness["swept"] = [];
+  const saved: GcRunReport[] = [];
   const clock = { ms: Date.parse("2026-12-06T03:00:00Z") };
   let destroyed = 0;
   let starts = 0;
@@ -83,9 +86,20 @@ function harness(
       return sandbox;
     },
     now: () => new Date(clock.ms),
+    saveReport: async (report) => {
+      saved.push(report);
+    },
     shuffle: (items) => items,
   };
-  return { deps, runs, swept, destroyed: () => destroyed, sandboxStarts: () => starts, clock };
+  return {
+    deps,
+    runs,
+    swept,
+    saved,
+    destroyed: () => destroyed,
+    sandboxStarts: () => starts,
+    clock,
+  };
 }
 
 const live = (repo: string): RepoPrefix => ({ namespace: "team", repo, exists: true });
@@ -189,5 +203,41 @@ describe("runGc", () => {
     const summary = await runGc(h.deps);
     expect(summary.outcomes[0]?.result).toBe("failed");
     expect(h.destroyed()).toBe(1);
+  });
+});
+
+describe("the saved report (M6)", () => {
+  test("holds counts per repo and no oids, tokens or error text", async () => {
+    const h = harness(
+      [live("bad"), live("good"), { namespace: "team", repo: "gone", exists: false }],
+      [{ exitCode: 128, stderr: "fatal: auth failed for token-for-team-bad" }, { stdout: oid(1) }],
+    );
+    await runGc(h.deps);
+    expect(h.saved).toHaveLength(1);
+    const report = h.saved[0];
+    expect(report).toMatchObject({
+      started_at: "2026-12-06T03:00:00.000Z",
+      mode: "report",
+      unchecked: [],
+      repos: [
+        { repo: "team/bad", result: "failed" },
+        { repo: "team/good", result: "marked", candidates: 1, candidate_bytes: 3, moved: 0 },
+        { repo: "team/gone", result: "orphan", candidates: 1 },
+      ],
+    });
+    const text = JSON.stringify(report);
+    expect(text).not.toContain(oid(9));
+    expect(text).not.toContain("token-for");
+    expect(text).not.toContain("auth failed");
+  });
+
+  test("a failed save is logged and the run still returns its summary", async () => {
+    const h = harness([live("cheese")], [{ stdout: "" }]);
+    h.deps.saveReport = async () => {
+      throw new Error("R2 PUT failed with status 500");
+    };
+    const summary = await runGc(h.deps);
+    expect(summary.outcomes[0]?.result).toBe("marked");
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).toContain("report not saved");
   });
 });

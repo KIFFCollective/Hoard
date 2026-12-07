@@ -530,3 +530,16 @@ Entries by period, for finding things quickly:
   M5 also drops `responseMode: "json"` from the `/mcp` handler: the SDK logged a warning
   for it on every request, and the default `"auto"` gives the same JSON answers because
   hoard's tools send no notifications (FINDINGS M5, "Audit lines in production").
+- 2026-12-06 (MCP M6, GC summary): the weekly run saves `.gc/last-run.json` in the LFS
+  bucket at its end (`putJson` in `presign.ts`, one Class A operation a week), and the
+  read-only tool `gc_last_report` reads it (`getJson`, one Class B operation a call).
+  R2 because the run already writes there and it needs no new resource or binding; `.gc`
+  is not a valid namespace, so discovery never mistakes it for a repo prefix, and the
+  `.trash/` lifecycle rule does not reach it. The report keeps counts only: no oids, no
+  tokens and no error text, because agents read it and error text can carry another
+  service's raw answer (plan section 2.1); `failed_to_move` says a sweep stopped, the log
+  says why. The tool returns only the asked namespace's lines (`<namespace>/` prefix),
+  after the usual namespace allow-list check, so one agent namespace never sees another's
+  repos. A failed save is logged and never fails the run. A missing or unreadable report
+  is a tool error that says when the next run is. One report, replaced each week; no
+  history (the logs have it).

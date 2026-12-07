@@ -15,10 +15,10 @@ before deploys and new resources. Finished work is recorded in the roadmaps,
   `test/test`, FINDINGS B9). The first scheduled run is Sunday 2026-12-13 03:00 UTC,
   and its `gc-candidate` and `gc-repo` lines are in `void project logs`. To sweep, set
   `GC_MODE=sweep` (in Infisical `prod:/hoard`, then `pnpm run deploy`).
-- **[Agent] MCP plan:** M1 to M5 are done (`docs/roadmap/mcp.md`). M4 was deployed on
-  2026-12-06 and the M5 integration run passed 64 of 64 against production. M6 (a GC
-  summary for `gc_last_report`) and M7 (read-only metadata tools for repo-token holders)
-  are next, after M5 as the operator chose.
+- **[Agent] MCP plan:** M1 to M5 are done and deployed (`docs/roadmap/mcp.md`); the M5
+  integration run passed 64 of 64 against production. M6 (`gc_last_report` and the
+  saved GC report) is built and not deployed; deploy it with the go-ahead (no new
+  secrets). M7 (read-only metadata tools for repo-token holders) is next.
 - **[Agent] Check the MCP setup for Cursor, VS Code and Codex** when a machine with them
   is available, and add each one's config to the README ("Agents (MCP)"). Only Claude
   Code was checked (FINDINGS M5).
@@ -27,7 +27,9 @@ before deploys and new resources. Finished work is recorded in the roadmaps,
   `AGENT_NAMESPACES` beyond `test` and `lfsx-test-mcp` (plan question 2).
 - **[Agent] After 2026-12-13, check the first scheduled run.** Check that the container
   started, that each repo got a `gc-repo` line without `failed`, how long the run took
-  against the 15 minute cron limit, and the Containers cost in the dashboard. If the
+  against the 15 minute cron limit, and the Containers cost in the dashboard. Once M6 is
+  deployed, also check that `.gc/last-run.json` was saved and that `gc_last_report`
+  returns it. If the
   repos do not fit in one run, add the per-repo "last run" marker under `.gc/`
   (FINDINGS R8).
 - **[Agent] Rerun `scripts/b9-integration.sh` against production** when convenient

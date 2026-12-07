@@ -2,8 +2,9 @@ import { defineScheduled } from "void";
 import { env } from "void/env";
 import { mintToken } from "../server/services/artifacts-api.ts";
 import { GRACE_MS } from "../server/services/gc-policy.ts";
-import { runGc, READ_TOKEN_TTL_SECONDS } from "../server/services/gc-run.ts";
+import { LAST_REPORT_KEY, runGc, READ_TOKEN_TTL_SECONDS } from "../server/services/gc-run.ts";
 import { discoverRepos, sweepRepo } from "../server/services/gc.ts";
+import { putJson } from "../server/services/presign.ts";
 import { gcSettings } from "../server/settings.ts";
 
 // Weekly garbage collection (B9), Sundays at 03:00 UTC. What it does with the garbage is
@@ -30,6 +31,7 @@ export default defineScheduled(async () => {
       return getSandbox("gc", { enableInternet: true });
     },
     now: () => new Date(),
+    saveReport: (report) => putJson(settings.r2, LAST_REPORT_KEY, report),
     shuffle: (items) => [...items].sort(() => Math.random() - 0.5),
   });
 });

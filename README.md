@@ -468,6 +468,12 @@ move, `sweep` moves them. To turn sweeping on, set `GC_MODE` to `sweep` (a Worke
 variable or secret: `pnpm exec void secret put GC_MODE`) and deploy, after reading a
 report in `void project logs`.
 
+At the end, the run also saves a short report to `.gc/last-run.json` in the LFS bucket:
+when it ran, the mode, and per repo the result and counts (files listed, referenced,
+too young, candidates, bytes, moved). It holds no file ids and no error text; those are
+in the log lines. Each run replaces it, and agents read it with `gc_last_report`. A
+failed save is logged and does not fail the run.
+
 Setting it up (once, by the operator; none of it happens by itself):
 
 1. Containers need the Workers Paid plan and a deploy credential with Containers: Edit and
@@ -546,6 +552,7 @@ Tools:
 | `list_repos`       | One page (up to 100) of a namespace's repos, newest first, with clone URLs and `next_cursor`. | read-only   |
 | `list_tokens`      | A repo's tokens in every state, with id, scope and dates; never a token's value.              | read-only   |
 | `gc_status`        | The namespace's repos that have LFS files in storage, and whether each repo still exists.     | read-only   |
+| `gc_last_report`   | The last weekly garbage collection run's counts for the namespace's repos.                    | read-only   |
 | `create_repo`      | Creates a repo (from the template or blank) and returns its clone URL and a write token.      |             |
 | `mint_token`       | Mints a `read` or `write` token for a repo.                                                   |             |
 | `revoke_token`     | Revokes one of a repo's tokens by id.                                                         | destructive |

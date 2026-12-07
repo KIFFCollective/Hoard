@@ -2389,3 +2389,10 @@ Every `/mcp` request also logged an SDK warning: `responseMode: 'json' drops mid
 notifications`. hoard's tools send no notifications, and the default `"auto"` answers
 2026-07-28 requests with plain JSON in that case, so M5 drops the option; a unit test now
 checks that a 2026-07-28 answer is `application/json` and that no warning is logged.
+
+### M5 deploy (2026-12-06)
+
+After PR #15 merged, with the M5 go-ahead: `pnpm run deploy` from `main` at `e1af250`
+(the `responseMode` change only). Smoke check 16 of 16. A 75 second live tail during a
+second smoke run showed 9 `mcp` and `mcp-tool` lines and no `responseMode` warning, which
+every request had logged before.

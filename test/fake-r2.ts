@@ -11,6 +11,8 @@ export interface FakeObject {
 
 export class FakeR2 {
   readonly objects = new Map<string, FakeObject>();
+  // Bodies of objects written with a plain PUT (small JSON documents), by key.
+  readonly bodies = new Map<string, string>();
   // Every request as "METHOD key" (listing as "LIST prefix"), in order.
   readonly log: string[] = [];
   // Requests matching this predicate answer 500-class failures, as 403 so aws4fetch does
@@ -40,7 +42,7 @@ export class FakeR2 {
   // Answers for any request that is not to R2 (for example the Artifacts REST API).
   other: ((request: Request) => Response) | null = null;
 
-  private handle(request: Request): Response {
+  private async handle(request: Request): Promise<Response> {
     const url = new URL(request.url);
     if (!url.hostname.endsWith("r2.cloudflarestorage.com")) {
       return this.other ? this.other(request) : new Response("unexpected request", { status: 500 });
@@ -66,9 +68,20 @@ export class FakeR2 {
       this.objects.delete(key);
       return new Response(null, { status: 204 });
     }
+    if (method === "GET") {
+      const body = this.bodies.get(key);
+      return body === undefined
+        ? new Response("<Error><Code>NoSuchKey</Code></Error>", { status: 404 })
+        : new Response(body);
+    }
     if (method === "PUT") {
       const source = request.headers.get("x-amz-copy-source");
-      if (!source) return new Response("", { status: 400 });
+      if (!source) {
+        const body = await request.text();
+        this.bodies.set(key, body);
+        this.objects.set(key, { size: body.length, lastModified: this.copyTime });
+        return new Response("");
+      }
       const from = this.objects.get(source.replace(`${this.bucket}/`, ""));
       if (!from) return new Response("<Error><Code>NoSuchKey</Code></Error>", { status: 404 });
       // A copy is a new write: LastModified is now (FINDINGS B8).
