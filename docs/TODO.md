@@ -16,13 +16,15 @@ before deploys and new resources. Finished work is recorded in the roadmaps,
   and its `gc-candidate` and `gc-repo` lines are in `void project logs`. To sweep, set
   `GC_MODE=sweep` (in Infisical `prod:/hoard`, then `pnpm run deploy`).
 - **[Agent] Build the MCP plan** (`docs/roadmap/mcp.md`) one step per PR, in order. M1
-  (`GET /admin/repos`) is merged and not deployed. M2 (`AGENT_ADMIN_TOKEN`,
-  `AGENT_NAMESPACES` and `server/services/agent-policy.ts`) is built; nothing uses it until
-  M3, so it needs no deploy. M3 (the `/mcp` route) is next.
-- **[Operator] Before the first MCP deploy (M3):** approve generating `AGENT_ADMIN_TOKEN`
-  with `pnpm run secrets gen AGENT_ADMIN_TOKEN` (stored in Infisical `prod:/hoard`), and
-  choose the `AGENT_NAMESPACES` value (plan question 2: one team namespace plus a
-  `lfsx-test-` namespace for M5), stored in Infisical the same way.
+  and M2 are merged; M3 (`POST /mcp` with the read-only tools) is built. M4 (write
+  tools) is next.
+- **[Agent] Deploy M3 once Ringmaster passes on the operator's go-ahead.** The operator
+  approved (2026-12-06): generate `AGENT_ADMIN_TOKEN` with
+  `pnpm run secrets gen AGENT_ADMIN_TOKEN` (never printed), and set
+  `AGENT_NAMESPACES=test,lfsx-test-mcp` in Infisical `prod:/hoard`, then
+  `pnpm run deploy`. `lfsx-test-mcp` is the throwaway namespace for the M5 checks; it
+  does not exist yet and is created (and listed in FINDINGS' throwaway table) when M5
+  first needs it.
 - **[Agent] After 2026-12-13, check the first scheduled run.** Check that the container
   started, that each repo got a `gc-repo` line without `failed`, how long the run took
   against the 15 minute cron limit, and the Containers cost in the dashboard. If the

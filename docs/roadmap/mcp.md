@@ -1,7 +1,7 @@
 # Plan: MCP access for agents
 
-Status (2026-12-06): approved by the operator, with section 8 answered. M1 is merged (not
-deployed). M2 is built; M3 is next.
+Status (2026-12-06): approved by the operator, with section 8 answered. M1 and M2 are merged
+(not deployed). M3 is built; M4 is next.
 
 Goal: let coding agents manage hoard repos (list, create, tokens, forks) through MCP,
 without ever seeing `ADMIN_TOKEN` or `GC_TOKEN`, and without being able to lose data.

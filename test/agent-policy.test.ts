@@ -20,6 +20,7 @@ function settings(namespaces = "team"): AgentSettings {
     others: { adminToken: "a".repeat(64), gcToken: "d".repeat(64) },
     namespaces: parseAgentNamespaces(namespaces),
     api: { accountId, apiToken: "cf-api-token" },
+    r2: { accountId, accessKeyId: "AKID", secretAccessKey: "SECRET", bucket: "lfs-bucket" },
   };
 }
 

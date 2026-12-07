@@ -14,6 +14,7 @@ import {
   MIN_TOKEN_TTL,
   type ArtifactsApiSettings,
 } from "./artifacts-api.ts";
+import type { R2Settings } from "./presign.ts";
 import { isValidNamespace } from "../names.ts";
 
 export interface AgentSettings {
@@ -24,6 +25,7 @@ export interface AgentSettings {
   // AGENT_NAMESPACES, parsed.
   namespaces: ReadonlySet<string>;
   api: ArtifactsApiSettings;
+  r2: R2Settings;
 }
 
 // Lifetime of a repo token an agent gets, when it does not ask for one: one day.

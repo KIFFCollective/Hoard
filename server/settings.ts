@@ -32,6 +32,7 @@ export function agentSettings(): AgentSettings {
     others: { adminToken: env.ADMIN_TOKEN, gcToken: env.GC_TOKEN },
     namespaces: parseAgentNamespaces(env.AGENT_NAMESPACES),
     api: { accountId: env.ACCOUNT_ID, apiToken: env.ARTIFACTS_API_TOKEN },
+    r2: lfsSettings().r2,
   };
 }
 
