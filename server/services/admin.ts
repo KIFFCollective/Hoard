@@ -15,7 +15,9 @@ import {
   deleteRepo,
   forkRepo,
   getRepo,
+  listRepos,
   listTokens,
+  MAX_REPO_PAGE_SIZE,
   MAX_TOKEN_TTL,
   MIN_TOKEN_TTL,
   mintToken,
@@ -23,6 +25,7 @@ import {
   revokeToken,
   type ArtifactsApiSettings,
   type MintedToken,
+  type RepoSummary,
 } from "./artifacts-api.ts";
 import type { Scope } from "./artifacts-access.ts";
 import { trashKey } from "./gc-policy.ts";
@@ -52,6 +55,10 @@ export const TEMPLATE_REPO = "template";
 // Lifetime of a minted token when the request does not say: 30 days, the same default as
 // scripts/create-repo.sh.
 export const DEFAULT_TOKEN_TTL = 30 * 24 * 60 * 60;
+
+// Repos per page of GET /admin/repos when the request does not say. The MCP plan uses the
+// same page size for agents (docs/roadmap/mcp.md, section 4).
+export const DEFAULT_REPO_PAGE_SIZE = 100;
 
 // How many R2 objects one DELETE call moves to the trash at most. A Worker on the Paid plan
 // may make 10,000 subrequests per request (Workers limits page), and each object is one
@@ -127,10 +134,13 @@ async function runAdminAction(
 
 // --- input checks ----------------------------------------------------------------------
 
+const NAMESPACE_ERROR =
+  "namespace must be 2 to 63 characters: a letter or digit, then letters, digits, . _ -";
+
 // Returns an error message, or null when the namespace and repo name are acceptable.
 export function checkRepoNames(namespace: unknown, name: unknown): string | null {
   if (typeof namespace !== "string" || !isValidNamespace(namespace)) {
-    return "namespace must be 2 to 63 characters: a letter or digit, then letters, digits, . _ -";
+    return NAMESPACE_ERROR;
   }
   if (typeof name !== "string" || !isValidRepoName(name)) {
     return "name must be 1 to 100 characters: a letter or digit, then letters, digits, . _ -";
@@ -288,6 +298,74 @@ async function createFromTemplateOrBlank(
   if (choice === "template") return "template missing";
   await createRepo(api, namespace, name);
   return "blank";
+}
+
+// GET /admin/repos?namespace=<ns>&limit=<n>&cursor=<c>
+// One page of the namespace's repos, newest first, with each repo's hoard remote. `limit`
+// is 1 to 200 (default 100). When `next_cursor` is not null, call again with it as
+// `cursor` for the next page.
+//
+// Artifacts answers an empty list for a namespace that does not exist (FINDINGS M1), so a
+// typo would look like an empty namespace. When the first page is empty, hoard checks the
+// namespace and answers 404 instead, the same answer as POST /admin/repos.
+export function handleListRepos(request: Request, settings: AdminSettings): Promise<Response> {
+  return runAdminAction(request, settings, "list repos", async () => {
+    const query = new URL(request.url).searchParams;
+    const namespace = query.get("namespace");
+    if (namespace === null || !isValidNamespace(namespace)) {
+      return errorResponse(400, NAMESPACE_ERROR);
+    }
+    const limit = parseRepoPageSize(query.get("limit"));
+    if (limit === null) {
+      return errorResponse(400, `limit must be a whole number from 1 to ${MAX_REPO_PAGE_SIZE}`);
+    }
+    const cursor = parseRepoCursor(query.get("cursor"));
+    if (cursor === undefined) return errorResponse(400, "cursor must be a next_cursor value");
+
+    const page = await listRepos(settings.api, namespace, limit, cursor);
+    if (cursor === null && page.repos.length === 0) {
+      if (!(await namespaceExists(settings.api, namespace))) {
+        return errorResponse(404, `namespace ${namespace} does not exist`);
+      }
+    }
+
+    return json(200, {
+      namespace,
+      repos: page.repos.map((repo) => describeRepo(request.url, namespace, repo)),
+      next_cursor: page.cursor,
+    });
+  });
+}
+
+// One repo in a list answer. `parent` is the repo it was forked from, or null; a repo
+// created from the template names the template.
+function describeRepo(requestUrl: string, namespace: string, repo: RepoSummary) {
+  return {
+    name: repo.name,
+    remote: hoardRemote(requestUrl, namespace, repo.name),
+    parent: parseParentSource(repo.source, namespace),
+    created_at: repo.created_at,
+    updated_at: repo.updated_at,
+    last_push_at: repo.last_push_at,
+    read_only: repo.read_only,
+  };
+}
+
+// A missing limit means DEFAULT_REPO_PAGE_SIZE. Returns null for anything else that is
+// not a whole number from 1 to MAX_REPO_PAGE_SIZE.
+export function parseRepoPageSize(value: string | null): number | null {
+  if (value === null) return DEFAULT_REPO_PAGE_SIZE;
+  if (!/^[0-9]{1,3}$/.test(value)) return null;
+  const limit = Number(value);
+  return limit >= 1 && limit <= MAX_REPO_PAGE_SIZE ? limit : null;
+}
+
+// Artifacts cursors are opaque base64url text (about 90 characters in the M1 probe).
+// hoard only checks the alphabet and a generous length, so a cursor cannot change the
+// path or query it is put into. Returns null for no cursor and undefined for a bad one.
+export function parseRepoCursor(value: string | null): string | null | undefined {
+  if (value === null || value === "") return null;
+  return /^[A-Za-z0-9_=-]{1,1024}$/.test(value) ? value : undefined;
 }
 
 // POST /admin/repos/:namespace/:name/tokens  { scope, ttl? }

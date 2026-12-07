@@ -244,6 +244,23 @@ git-lfs tracks nothing, so large files go into Git itself instead of R2. Tell th
 to copy `seed/gitattributes` into the repo as `.gitattributes` and commit it before
 adding any large file (see "The seeded patterns").
 
+### List repos
+
+```
+# The newest 100 repos of a namespace (limit 1 to 200, default 100):
+curl -H "$ADMIN" "$HOARD/admin/repos?namespace=<namespace>&limit=100"
+
+# The next page, while next_cursor is not null:
+curl -H "$ADMIN" "$HOARD/admin/repos?namespace=<namespace>&cursor=<next_cursor>"
+```
+
+The answer lists each repo's `name`, hoard `remote`, `parent` (the repo it was forked
+from, `template` for a repo made from the template, or `null`), `created_at`,
+`updated_at`, `last_push_at` and `read_only`, newest first, plus `next_cursor`. Pass only
+a `next_cursor` from a previous answer: Artifacts ignores a cursor it does not know and
+starts again at the first page. A namespace that does not exist gets `404`; an empty one
+gets an empty list.
+
 ### Mint, list and revoke tokens
 
 ```

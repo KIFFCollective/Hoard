@@ -2204,3 +2204,51 @@ included per month. A create already costs at least `create` or `fork` plus
 with no template field, with `true` and with `false`. The usage data shows 3 rejected
 `namespace_get` events for it and no create or fork, so nothing was created. The script's
 own repos were deleted by the script.
+
+## MCP M1: list repos (2026-12-06)
+
+The MCP plan (`docs/roadmap/mcp.md`, M1) needs a list of a namespace's repos, for
+operators now and for the agents' `list_repos` tool and daily create cap later.
+
+Docs: the Cloudflare OpenAPI spec for `GET /accounts/:id/artifacts/namespaces/:ns/repos`
+lists query parameters `limit` (1 to 200, default 50), `cursor`, `search`, `sort`
+(`created_at` default, `updated_at`, `last_push_at`, `name`) and `direction` (`desc`
+default). Each repo has `id`, `name`, `description`, `default_branch`, `created_at`,
+`updated_at`, `last_push_at`, `source`, `read_only` and `remote`. `result_info` is either
+a cursor form (`cursor`, `per_page`, `count`) or a page form (`page`, `per_page`,
+`total_pages`, `count`, `total_count`); the spec does not say when each is used.
+
+### Probe (`scripts/m1-list-probe.ts`, read only, namespace `test` with 3 repos)
+
+```
+GET test/repos                       200  3 repos, page form result_info, no cursor
+GET test/repos?limit=1               200  1 repo, cursor form result_info with a cursor
+GET ...&cursor=<from page 1>         200  the 2nd repo, a new cursor
+GET ...&cursor=<from page 2>         200  the 3rd repo, a new cursor (page is full)
+GET ...&cursor=<from page 3>         200  no repos, page form result_info, no cursor
+GET test/repos?limit=200             200  3 repos
+GET test/repos?limit=201             400  "Too big: expected number to be <=200" (code 10100)
+GET test/repos?cursor=not-a-cursor   200  the first page, as if no cursor were sent
+GET lfsx-test-m1-missing-<t>/repos   200  no repos, total_count 0
+GET namespaces/lfsx-test-m1-missing-<t>  404  "Namespace not found": the list did not create it
+```
+
+Each repo also carries a `status` field (`"ready"`) that the spec does not list. Cursors
+are base64url text of about 90 characters.
+
+Conclusions used by the build:
+
+- A next page exists only when `result_info.cursor` is present. A full last page still
+  carries one, and the call after it returns an empty page without one.
+- An unknown cursor silently restarts at the first page, so hoard passes on only cursors
+  from Artifacts and the README says so.
+- A missing namespace looks like an empty one. `GET /admin/repos` therefore checks the
+  namespace (one `namespace_get`, FINDINGS "Unknown namespaces") only when the first page
+  is empty, and answers 404 for a missing one.
+
+### Live check against `vp dev` (2026-12-06)
+
+With `ADMIN_TOKEN` from `.env`: `GET /admin/repos?namespace=test` gave 200 with the 3
+repos and their hoard remotes and `next_cursor: null`; `limit=1` gave 1 repo and a
+cursor; that cursor with `limit=2` gave the other 2; `namespace=lfsx-test-m1-nope` gave
+404; `limit=500` gave 400; a wrong token gave 401. Nothing was created.

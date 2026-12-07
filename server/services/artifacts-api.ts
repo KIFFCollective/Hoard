@@ -1,6 +1,6 @@
 // A small client for the Artifacts REST API, used by the admin routes (SPEC D9). It covers
-// only what hoard needs: check that a namespace exists, read a repo's parent, create or
-// fork a repo, delete a repo, and mint, list and revoke tokens.
+// only what hoard needs: check that a namespace exists, list repos, read a repo's parent,
+// create or fork a repo, delete a repo, and mint, list and revoke tokens.
 // Status codes and response shapes were checked live in B7 (FINDINGS B7,
 // scripts/b7-rest-probe.ts).
 //
@@ -49,6 +49,12 @@ function namespaceUrl(settings: ArtifactsApiSettings, namespace: string): string
   return `https://api.cloudflare.com/client/v4/accounts/${accountId}/artifacts/namespaces/${namespace}`;
 }
 
+// The parts of the v4 envelope hoard reads. `result_info` is only on list answers.
+interface Envelope<T> {
+  result: T;
+  resultInfo: { cursor?: unknown } | undefined;
+}
+
 // Sends one request and returns the envelope's `result`. Any answer without
 // `success: true` becomes an ArtifactsApiError. Callers must have validated the namespace,
 // repo name and token id before they become part of the path.
@@ -59,6 +65,17 @@ async function callApi<T>(
   path: string,
   body?: unknown,
 ): Promise<T> {
+  return (await callApiEnvelope<T>(settings, method, namespace, path, body)).result;
+}
+
+// Like callApi, but also returns `result_info`, which list routes use for paging.
+async function callApiEnvelope<T>(
+  settings: ArtifactsApiSettings,
+  method: "GET" | "POST" | "DELETE",
+  namespace: string,
+  path: string,
+  body?: unknown,
+): Promise<Envelope<T>> {
   const headers = new Headers({ authorization: `Bearer ${settings.apiToken}` });
   const init: RequestInit = { method, headers };
   if (body !== undefined) {
@@ -68,7 +85,12 @@ async function callApi<T>(
 
   const response = await fetch(namespaceUrl(settings, namespace) + path, init);
 
-  let envelope: { success?: boolean; result?: T; errors?: { message?: string }[] } = {};
+  let envelope: {
+    success?: boolean;
+    result?: T;
+    result_info?: { cursor?: unknown };
+    errors?: { message?: string }[];
+  } = {};
   try {
     envelope = await response.json();
   } catch {
@@ -78,7 +100,7 @@ async function callApi<T>(
     const message = envelope.errors?.[0]?.message ?? `Artifacts answered ${response.status}`;
     throw new ArtifactsApiError(response.status, message);
   }
-  return envelope.result as T;
+  return { result: envelope.result as T, resultInfo: envelope.result_info };
 }
 
 // True when the namespace exists. `GET /namespaces/:namespace` answers 200 with the
@@ -97,6 +119,69 @@ export async function namespaceExists(
     if (error instanceof ArtifactsApiError && error.status === 404) return false;
     throw error;
   }
+}
+
+// One repo in a list answer: the fields hoard passes on. Artifacts also sends its own
+// `remote` URL, an id and a `status`; hoard leaves those out (callers build hoard's
+// remote instead).
+export interface RepoSummary {
+  name: string;
+  created_at: string;
+  updated_at: string;
+  last_push_at: string | null;
+  source: string | null;
+  read_only: boolean;
+}
+
+export interface RepoPage {
+  repos: RepoSummary[];
+  // Pass to the next call to get the next page; null when there is none.
+  cursor: string | null;
+}
+
+// Artifacts' largest page for the list repos route (OpenAPI spec, and the M1 probe: 201
+// answers 400 with code 10100).
+export const MAX_REPO_PAGE_SIZE = 200;
+
+// One page of a namespace's repos, newest first (Artifacts sorts by `created_at`
+// descending by default). Paging behaviour, from the M1 probe (FINDINGS M1):
+// - `result_info.cursor` is present only when the page is full; a short page has none,
+//   so `cursor` is null. A full last page still has a cursor, and the next call returns
+//   an empty page without one.
+// - A cursor Artifacts never issued is ignored and the first page comes back, so callers
+//   must only pass cursors from a previous answer.
+// - A namespace that does not exist answers 200 with no repos, not 404.
+export async function listRepos(
+  settings: ArtifactsApiSettings,
+  namespace: string,
+  limit: number,
+  cursor: string | null,
+): Promise<RepoPage> {
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (cursor !== null) query.set("cursor", cursor);
+  const page = await callApiEnvelope<Record<string, unknown>[]>(
+    settings,
+    "GET",
+    namespace,
+    `/repos?${query}`,
+  );
+  const next = page.resultInfo?.cursor;
+  return {
+    repos: page.result.map(toRepoSummary),
+    cursor: typeof next === "string" && next !== "" ? next : null,
+  };
+}
+
+function toRepoSummary(repo: Record<string, unknown>): RepoSummary {
+  const text = (value: unknown) => (typeof value === "string" ? value : null);
+  return {
+    name: text(repo.name) ?? "",
+    created_at: text(repo.created_at) ?? "",
+    updated_at: text(repo.updated_at) ?? "",
+    last_push_at: text(repo.last_push_at),
+    source: text(repo.source),
+    read_only: repo.read_only === true,
+  };
 }
 
 // The parts of a repo's details hoard reads. `source` names the repo it was forked from as
