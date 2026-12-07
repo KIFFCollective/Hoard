@@ -31,6 +31,18 @@ export default defineEnv({
   // `pnpm run secrets gen GC_TOKEN`.
   GC_TOKEN: string(),
 
+  // Shared secret for agents on the MCP route (docs/roadmap/mcp.md, section 3), sent as
+  // `Authorization: Bearer <AGENT_ADMIN_TOKEN>`. It opens no /admin/ or /gc/ route, and
+  // ADMIN_TOKEN and GC_TOKEN do not open the agent route. At least 32 characters and
+  // different from both; generate it with `pnpm run secrets gen AGENT_ADMIN_TOKEN`. Empty
+  // (the default) keeps the agent route closed.
+  AGENT_ADMIN_TOKEN: string().default(""),
+
+  // Namespaces agents may work in, comma separated, for example "team,lfsx-test-mcp".
+  // Every agent tool refuses any other namespace before calling Artifacts. Empty (the
+  // default) allows none, so a missing setting fails closed (server/services/agent-policy.ts).
+  AGENT_NAMESPACES: string().default(""),
+
   // What the weekly garbage collection run does (crons/gc.ts). "report" (the default) only
   // logs what it would move to .trash/; "sweep" moves it. Changing it needs a deploy, so
   // turning sweeping on is a deliberate act after reading a report (FINDINGS R8, question 9).

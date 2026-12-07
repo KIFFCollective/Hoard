@@ -1,5 +1,9 @@
 import { describe, expect, test } from "vite-plus/test";
-import { checkAdminAuth, constantTimeEqual } from "../server/services/admin-auth.ts";
+import {
+  checkAdminAuth,
+  checkAgentAuth,
+  constantTimeEqual,
+} from "../server/services/admin-auth.ts";
 
 const adminToken = "a".repeat(64);
 
@@ -32,5 +36,35 @@ describe("checkAdminAuth", () => {
     expect(await checkAdminAuth("Bearer short", "short")).toBe("misconfigured");
     const almost = "b".repeat(31);
     expect(await checkAdminAuth(`Bearer ${almost}`, almost)).toBe("misconfigured");
+  });
+});
+
+describe("checkAgentAuth", () => {
+  const agentToken = "c".repeat(64);
+  const gcToken = "d".repeat(64);
+  const others = { adminToken, gcToken };
+
+  test("only AGENT_ADMIN_TOKEN is allowed", async () => {
+    expect(await checkAgentAuth(`Bearer ${agentToken}`, agentToken, others)).toBe("allowed");
+    expect(await checkAgentAuth(`Bearer ${adminToken}`, agentToken, others)).toBe(
+      "unauthenticated",
+    );
+    expect(await checkAgentAuth(`Bearer ${gcToken}`, agentToken, others)).toBe("unauthenticated");
+    expect(await checkAgentAuth(null, agentToken, others)).toBe("unauthenticated");
+  });
+
+  test("the agent token does not open the admin routes", async () => {
+    expect(await checkAdminAuth(`Bearer ${agentToken}`, adminToken)).toBe("unauthenticated");
+  });
+
+  test("an empty or short agent token keeps the route closed", async () => {
+    expect(await checkAgentAuth("Bearer ", "", others)).toBe("misconfigured");
+    const almost = "e".repeat(31);
+    expect(await checkAgentAuth(`Bearer ${almost}`, almost, others)).toBe("misconfigured");
+  });
+
+  test("an agent token equal to ADMIN_TOKEN or GC_TOKEN keeps the route closed", async () => {
+    expect(await checkAgentAuth(`Bearer ${adminToken}`, adminToken, others)).toBe("misconfigured");
+    expect(await checkAgentAuth(`Bearer ${gcToken}`, gcToken, others)).toBe("misconfigured");
   });
 });

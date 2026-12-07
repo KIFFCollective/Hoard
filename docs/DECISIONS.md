@@ -443,3 +443,28 @@ Entries by period, for finding things quickly:
   `namespace_get`. Cursors are checked against base64url characters before they go into
   the query string. Flagged tradeoff: Artifacts restarts at page 1 for an unknown cursor;
   hoard does not try to detect that (the cursor is opaque), the README warns instead.
+- 2026-12-06 (MCP plan, operator): hoard gets its own MCP route on the Worker
+  (`docs/roadmap/mcp.md`, option a). Developers using hoard may not have Executor, so the
+  Executor app (option b) was dropped, and with it Executor's approvals, encrypted
+  connection links and scoped connections; the plan's hard limits in a service replace
+  them (plan sections 3 and 4).
+- 2026-12-06 (MCP plan, operator): agents get a separate `AGENT_ADMIN_TOKEN` and never
+  hold `ADMIN_TOKEN` or `GC_TOKEN`. One shared token for now with a self-declared
+  `X-Hoard-Agent` label for the logs; per-developer identity may come later from the
+  Bouncer kit, not from named hoard tokens (plan section 8, question 5).
+- 2026-12-06 (MCP M2): `AGENT_ADMIN_TOKEN` and `AGENT_NAMESPACES` are in `env.ts` with an
+  empty default, so nothing changes until the operator sets them and a deploy that does
+  not use them needs no new secret. Empty or short keeps the agent route closed, and an
+  empty namespace list allows nothing. `checkAgentAuth` (`admin-auth.ts`) also refuses
+  everyone when the agent token equals `ADMIN_TOKEN` or `GC_TOKEN`, so a copy-paste
+  mistake cannot give agents the operator's door. `AGENT_NAMESPACES` goes to the Worker
+  as a secret like `GC_MODE`, because Void sends every non-client `env.ts` key that way
+  (Void docs `reference/api/env.md`); it is not secret, only stored as one.
+  `server/services/agent-policy.ts` holds the limits the operator settled: tokens 1 day
+  by default and 7 days at most, 10 creates per namespace per 24 hours, 5 active tokens
+  per repo. Refusals are a `PolicyRefusal` whose message is written for the agent. The
+  daily cap reads one page of the 10 newest repos (Artifacts sorts by `created_at`
+  descending, FINDINGS M1): the cap is reached exactly when the 10th newest is younger
+  than a day. Flagged tradeoff, as in the plan: it counts repos made by anyone and two
+  racing calls can both pass, so it is a brake, not a quota; it needs no new storage.
+  `AGENT_NAMESPACES` names that are not valid namespaces are dropped, not trusted.

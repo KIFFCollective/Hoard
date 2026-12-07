@@ -16,8 +16,13 @@ before deploys and new resources. Finished work is recorded in the roadmaps,
   and its `gc-candidate` and `gc-repo` lines are in `void project logs`. To sweep, set
   `GC_MODE=sweep` (in Infisical `prod:/hoard`, then `pnpm run deploy`).
 - **[Agent] Build the MCP plan** (`docs/roadmap/mcp.md`) one step per PR, in order. M1
-  (`GET /admin/repos`) is built and not deployed; deploy it with the operator's go-ahead,
-  then M2 (`AGENT_ADMIN_TOKEN` and the agent policy) is next.
+  (`GET /admin/repos`) is merged and not deployed. M2 (`AGENT_ADMIN_TOKEN`,
+  `AGENT_NAMESPACES` and `server/services/agent-policy.ts`) is built; nothing uses it until
+  M3, so it needs no deploy. M3 (the `/mcp` route) is next.
+- **[Operator] Before the first MCP deploy (M3):** approve generating `AGENT_ADMIN_TOKEN`
+  with `pnpm run secrets gen AGENT_ADMIN_TOKEN` (stored in Infisical `prod:/hoard`), and
+  choose the `AGENT_NAMESPACES` value (plan question 2: one team namespace plus a
+  `lfsx-test-` namespace for M5), stored in Infisical the same way.
 - **[Agent] After 2026-12-13, check the first scheduled run.** Check that the container
   started, that each repo got a `gc-repo` line without `failed`, how long the run took
   against the 15 minute cron limit, and the Containers cost in the dashboard. If the
