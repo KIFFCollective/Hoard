@@ -116,9 +116,12 @@ async function answerMcp(request: Request, settings: AgentSettings, caller: Call
   // One handler per request, so the tools can see this request's origin (for remotes)
   // and caller (for the audit line). The SDK also enforces the body limit itself, for a
   // body sent without a Content-Length.
+  //
+  // `responseMode` stays at the SDK default, "auto": a 2026-07-28 answer is plain JSON
+  // unless a tool sends a notification before its result, and hoard's tools send none.
+  // "json" gave the same answers but logged a warning on every request (FINDINGS M5).
   const handler = createMcpHandler(() => createHoardMcpServer(settings, request.url, caller), {
     legacy: "stateless",
-    responseMode: "json",
     maxRequestBodySize: MAX_MCP_BODY_BYTES,
   });
   return handler.fetch(request);

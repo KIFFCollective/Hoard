@@ -562,7 +562,8 @@ ask the developer first; the hard limits below hold whatever the client does:
 - `create_repo` and `fork_repo` stop once a namespace has 10 repos created in the last
   24 hours (by anyone). The count comes from Artifacts, so two calls at the same moment
   can both pass: it is a brake, not an exact quota.
-- `mint_token` stops once a repo has 5 active tokens.
+- `mint_token` stops once a repo has 5 active tokens. A new repo already has 2: the
+  one hoard returns and a 24 hour one Artifacts makes on every create and fork.
 - The `template` repo cannot be targeted by name; `create_repo` can still start from it.
 
 A tool that returns a token shows it once, in its answer, and asks the agent to hand it
@@ -597,8 +598,30 @@ when it starts, so the file holds no secret and can be committed:
 
 `X-Hoard-Agent` is optional: a short label (letters, digits, `. _ @ : -`, up to 64
 characters) that hoard writes into its log line for each call, so the operator can tell
-agents apart. It is a label, not a permission. Setup for other clients (Cursor, VS Code,
-Codex) is checked and added in plan step M5.
+agents apart. It is a label, not a permission. Claude Code asks once to approve a server
+from a project's `.mcp.json`. This setup was checked with Claude Code 2.1.337
+(FINDINGS M5); other clients (Cursor, VS Code, Codex) need the same three things, the
+URL, the `Authorization` header and the token from an environment variable, but their
+config has not been checked yet.
+
+### Check a hoard end to end
+
+`scripts/mcp-integration.ts` runs every tool in both protocol versions against a running
+hoard, pushes and clones a real LFS file with the token `create_repo` returns, checks the
+refusals and both caps, then deletes what it made. It prints PASS or FAIL per step, never
+a token, and is never run in CI.
+
+```
+# Local (`pnpm run dev`), with AGENT_ADMIN_TOKEN and ADMIN_TOKEN from .env:
+PROXY=http://localhost:5173 node --env-file=.env scripts/mcp-integration.ts
+
+# Production, with both tokens read from Infisical:
+PROXY=$HOARD SECRETS=infisical node --env-file=.env scripts/mcp-integration.ts
+```
+
+It works in `lfsx-test-mcp` (`NAMESPACE` to change), which must be in `AGENT_NAMESPACES`.
+`CREATE_NAMESPACE=1` creates the namespace when missing, `CAPS=0` skips the cap checks
+(they create up to 10 small repos), and `KEEP=1` keeps the repos.
 
 ### What the route refuses
 
