@@ -83,16 +83,15 @@ export function parseOidArray(value: unknown): string[] | null {
   return value as string[];
 }
 
-// The grace a call asks for. Only 14 days by default; a shorter one needs the explicit
-// test flag and is never shorter than one second. Returns null for a refused value.
-export function chooseGraceMs(graceSeconds: unknown, allowShortGrace: unknown): number | null {
+// The grace a call asks for: 14 days by default, and never less than one day on the
+// Worker, whoever calls. There is no override: a short grace lets one call trash objects
+// uploaded seconds ago, so tests that need one run the sweep on their own machine
+// (`scripts/gc.ts --local`) instead. Returns null for a refused value.
+export function chooseGraceMs(graceSeconds: unknown): number | null {
   if (graceSeconds === undefined) return GRACE_MS;
-  if (typeof graceSeconds !== "number" || !Number.isFinite(graceSeconds) || graceSeconds < 1) {
-    return null;
-  }
+  if (typeof graceSeconds !== "number" || !Number.isFinite(graceSeconds)) return null;
   const graceMs = graceSeconds * 1000;
-  if (graceMs < MIN_GRACE_MS && allowShortGrace !== true) return null;
-  return graceMs;
+  return graceMs < MIN_GRACE_MS ? null : graceMs;
 }
 
 // --- selecting -----------------------------------------------------------------------
@@ -454,7 +453,7 @@ export function handleListObjects(
 }
 
 // POST /gc/repos/:namespace/:name/report and /sweep, body
-//   { referenced: [oid...], grace_seconds?, allow_short_grace? }
+//   { referenced: [oid...], grace_seconds? }
 // `report` never changes anything. `sweep` moves the candidates to `.trash/`. They are two
 // routes, not a flag, so a dry run can never turn into a sweep by a typo in the body.
 export function handleSweep(
@@ -477,10 +476,10 @@ export function handleSweep(
         error: `referenced must be an array of up to ${MAX_REFERENCED_OIDS} oids`,
       });
     }
-    const graceMs = chooseGraceMs(body.grace_seconds, body.allow_short_grace);
+    const graceMs = chooseGraceMs(body.grace_seconds);
     if (graceMs === null) {
       return json(400, {
-        error: "grace_seconds must be at least 1 day unless allow_short_grace is true",
+        error: `grace_seconds must be a number of at least ${MIN_GRACE_MS / 1000} (1 day)`,
       });
     }
     const report = await sweepRepo(settings.r2, namespace, repo, new Set(referenced), {

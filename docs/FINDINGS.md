@@ -2475,3 +2475,12 @@ token_expiry 200 your_token_expires_at matches the one active read token
 lfs_usage 200 files 11, bytes 230693891, complete true
 same token on /mcp/test/template 403
 ```
+
+## Security review batch A (2026-12-06)
+
+`scripts/b9-integration.sh` after the one-day grace floor, against `vp dev` (port 5199)
+with the batch A code, `GRACE=20`: 44 of 44 passed, including the new check that the
+Worker answers 400 to a 20 second grace with `allow_short_grace: true`. The dry run, the
+sweep (2 moved) and the orphan sweep (1 moved) ran through `scripts/gc.ts --local`; the
+repo `lfsx-test-b9-1796610088` and every R2 key it made were removed by the script
+(covered by the "B9 test runs" row of the resources table).
