@@ -1,167 +1,207 @@
 # Plan: MCP access for agents
 
-Status (2026-12-06): plan only. Nothing is built. The operator answers the questions at
-the end before any milestone starts.
+Status (2026-12-06): plan only, revised after two operator decisions. Nothing is built.
+The operator reviews this plan and answers section 8 before any step starts.
 
-Goal: let coding agents manage hoard repos (create, list, tokens, forks) through MCP,
-without ever seeing `ADMIN_TOKEN` or `GC_TOKEN`, and without being able to lose data by
-default.
+Goal: let coding agents manage hoard repos (list, create, tokens, forks) through MCP,
+without ever seeing `ADMIN_TOKEN` or `GC_TOKEN`, and without being able to lose data.
 
-## 1. Options compared
+## 1. Decisions so far
 
-|                              | (a) `/mcp` on the hoard Worker                                                                                                                                                        | (b) app on our Executor                                                                                                                                                                  | (c) both             |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
-| New code in the Worker       | MCP SDK (`@modelcontextprotocol/server`, stack module 8.2), a new public route, an auth layer                                                                                         | one small read route (section 4, step M1), optionally a scoped agent credential (M2)                                                                                                     | sum of both          |
-| How the agent authenticates  | Module 8.2 assumes Better Auth OAuth, which hoard does not have. The alternative is a static Bearer secret in each client config: one more shared secret, held by every agent machine | Executor OAuth per client, with a scoped connection per agent (allowed tools, read-only or specific tools), revocable under "Connected agents"                                           | both                 |
-| Where hoard's secrets live   | in hoard (fine), but the client secret spreads to agent configs                                                                                                                       | in Executor, encrypted at rest (AES-256-GCM), entered through a browser connection link, never through chat. App code attaches it as `bearer(...)`, limited to the hoard host by `hosts` | both places          |
-| Approvals for risky calls    | must be built in hoard                                                                                                                                                                | built in: `withApprovals(...)` per tool, plus the connection's approval mode (`browser` shows a prompt in the signed-in Executor UI)                                                     | both                 |
-| Per-agent identity and audit | must be built                                                                                                                                                                         | Executor knows which connection made each call                                                                                                                                           | both                 |
-| Attack surface on hoard      | a new internet-facing endpoint with its own auth and parser                                                                                                                           | unchanged: Executor calls the existing admin routes like `curl` does                                                                                                                     | largest              |
-| Cost                         | Worker requests only, but OAuth adds D1 or KV state                                                                                                                                   | nothing new on Cloudflare; Executor already runs                                                                                                                                         | both                 |
-| Fits AGENTS.md               | needs a new dependency and a design change (stop and ask)                                                                                                                             | hoard stays as it is; the app is a separate package                                                                                                                                      | needs both approvals |
+- **2026-12-06: hoard gets its own MCP route on the Worker (option a).** Developers using
+  hoard may not have Executor, so the Executor app (option b) is dropped. Executor
+  approvals, encrypted connection links and scoped connections are therefore not
+  available; sections 3 and 4 say what replaces them.
+- **2026-12-06: keep a separate `AGENT_ADMIN_TOKEN`.** Agents never hold `ADMIN_TOKEN`
+  or `GC_TOKEN`.
 
-### Recommendation: (b), an Executor app
+Both go into `docs/DECISIONS.md` when step M2 starts.
 
-It keeps the hoard Worker unchanged in shape (SPEC: simple, small trusted team), puts the
-two shared secrets behind Executor's encrypted store and connection links, and gives
-per-agent scoping and approvals that hoard would otherwise have to build. Option (a) only
-becomes worth it if an agent client must reach hoard without Executor; record that as a
-later decision, not part of this plan. Option (c) doubles the surface for no current
-need.
+## 2. Transport and SDK
 
-One caveat to state plainly: whoever holds `ADMIN_TOKEN` can manage every repo. Putting
-it in Executor makes Executor (and the app code) part of hoard's trust boundary, and the
-Executor docs say app tools can return anything their code can read. Approval rules in
-Executor are a second line, not the only one. Step M2 below moves the hard limits into
-hoard itself so that a compromised or misconfigured Executor still cannot delete repos.
+- **Streamable HTTP, stateless,** at `POST /mcp` (a Void route file, `routes/mcp.ts`,
+  `guide/server-routing.md`). JSON responses only, no server-sent events, no session
+  ids. `GET` and `DELETE` on `/mcp` answer `405`, which the MCP spec allows for a server
+  that offers no stream.
+- **SDK: the official `@modelcontextprotocol/server` with `createMcpHandler`** (default
+  `legacy: "stateless"`), as in stack module 8.2. The stack tried 2.3.1; 2.4.0 is out
+  but untried. Take the latest version `pnpm update --latest` allows and record any
+  upgrade-note issue (module 8.2 lists three). VERIFY whether it needs `zod` as a peer
+  dependency; hoard has no schema library today.
+- **Not the Cloudflare Agents SDK** (`McpAgent`): it keeps a session in a Durable
+  Object per client. hoard's tools hold no state between calls, and module 8.2 says no
+  Durable Objects for MCP.
+- **Not a hand-written JSON-RPC handler.** It would avoid two dependencies, but
+  `initialize`, protocol version negotiation, `tools/list`, error codes and schema
+  output are spec work that the SDK already does. Flagged as a tradeoff: simpler
+  dependencies against simpler code. The plan picks the SDK.
+- **Tools call `server/services/` directly,** like the admin routes do (TECH_STACK
+  principle 6). The MCP route is one more entry point, not a client of hoard's own HTTP
+  API.
+- **New dependencies** (the SDK, perhaps `zod`) need the operator's go (AGENTS.md); see
+  question 1.
 
-## 2. Tools
+## 3. Authentication
 
-Names are plain (SPEC 1.1). "Default" means enabled in the scoped connection an agent
-gets unless the operator widens it.
+- **`/mcp` accepts only `AGENT_ADMIN_TOKEN`,** sent as `Authorization: Bearer <token>`,
+  compared in constant time with the existing `constantTimeEqual`, and refused when
+  shorter than 32 characters. `/mcp` does not accept `ADMIN_TOKEN`, `GC_TOKEN` or repo
+  tokens, and `AGENT_ADMIN_TOKEN` opens no `/admin/` or `/gc/` route. Each credential
+  keeps exactly one door, as today.
+- **The token lives in the client's config, read from an environment variable,** never
+  in a chat. For example, Claude Code:
+  `claude mcp add --transport http hoard https://<host>/mcp --header "Authorization: Bearer ${HOARD_AGENT_TOKEN}"`
+  with the value in the developer's shell or secret manager. VERIFY the exact syntax and
+  environment expansion for each client the team uses (Claude Code, Cursor, VS Code,
+  Codex) and document them in the README.
+- **The operator hands the token out** the same way as `ADMIN_TOKEN` today: generated
+  with `pnpm run secrets gen AGENT_ADMIN_TOKEN`, stored in Infisical `prod:/hoard`,
+  reaching the Worker through `pnpm run deploy`. Rotation is `secrets gen` again plus a
+  deploy, and cuts off every agent at once.
+- **No OAuth.** Module 8.2's OAuth path needs Better Auth and a database, which hoard
+  does not have. The cost: claude.ai and Claude Desktop custom connectors, which expect
+  OAuth, cannot use hoard. CLI agents with header support can. See question 9.
+- **Per-agent identity.** One shared token means hoard cannot tell agents apart. The
+  route reads an optional `X-Hoard-Agent` header and writes it into the log line of
+  every call, as a label only, never as authority. Named tokens per developer are a
+  later option (question 5).
+- **Repo tokens are not accepted on `/mcp` in this plan.** A developer with only a repo
+  token gains little from MCP that `git` does not give, and accepting them would add a
+  second auth path. Read-only repo tools are a later option (question 7).
+- **Browser requests are refused.** A request with an `Origin` header gets `403`, as the
+  MCP spec asks servers to check `Origin`. CLI clients send none; this stops a web page
+  from using a token stored in a browser.
 
-| Tool               | Route                                                                               | Kind                    | Default for agents                                      | Gate                             |
-| ------------------ | ----------------------------------------------------------------------------------- | ----------------------- | ------------------------------------------------------- | -------------------------------- |
-| `list_repos`       | new `GET /admin/repos?namespace=` (M1), wraps Artifacts `GET /namespaces/:ns/repos` | read                    | on                                                      | none                             |
-| `list_tokens`      | `GET /admin/repos/<ns>/<name>/tokens`                                               | read                    | on                                                      | none                             |
-| `gc_status`        | `GET /gc/repos` (repos with R2 objects, orphan prefixes)                            | read                    | on                                                      | none                             |
-| `gc_last_report`   | new read route for the last weekly report (M3)                                      | read                    | on                                                      | none                             |
-| `create_repo`      | `POST /admin/repos`                                                                 | write                   | on                                                      | approval; TTL capped (see below) |
-| `mint_token`       | `POST /admin/repos/<ns>/<name>/tokens`                                              | write                   | on                                                      | approval; TTL capped             |
-| `revoke_token`     | `DELETE /admin/repos/<ns>/<name>/tokens/<id>`                                       | write                   | on                                                      | approval                         |
-| `fork_repo`        | `POST /admin/repos/<ns>/<name>/fork`                                                | write, costs R2 storage | on                                                      | approval                         |
-| `copy_from_parent` | `POST /admin/repos/<ns>/<name>/copy-from-parent`                                    | write, idempotent       | on                                                      | approval                         |
-| `gc_restore`       | `POST /gc/repos/<ns>/<name>/restore`                                                | write, undoes a sweep   | off                                                     | approval in `browser` mode       |
-| `delete_repo`      | `DELETE /admin/repos/<ns>/<name>`                                                   | destroys Git history    | off, and refused by hoard for the agent credential (M2) | operator only                    |
-| `gc_sweep`         | `POST /gc/repos/<ns>/<name>/sweep`                                                  | moves files to trash    | not exposed                                             | operator only                    |
+## 4. Tools and gates
 
-Notes:
+Without Executor there is no human approval step on the server. MCP form elicitation
+needs a stateful session, which this design does not have. So the gates are, in order of
+strength:
 
-- **GC report.** The existing `report` route needs the list of referenced oids from the
-  mark step (a mirror clone plus `git lfs ls-files --all`). An agent cannot produce that
-  over HTTP, and an empty list would report every old file as garbage. So the app does
-  not wrap `report`; it reads the cron's last result instead (M3).
-- **Repo tokens in chat.** `create_repo`, `fork_repo` and `mint_token` return a repo
-  token (`art_v2_...`). That is not an admin secret: it opens one repo, expires, and can
-  be revoked. An agent that creates a repo to push to it needs it. The app caps the TTL
-  for agent calls (proposed default 1 day, maximum 7 days, against hoard's one year) and
-  never logs it. Whether agents may mint `write` tokens for repos they did not create is
-  a question below.
-- **Namespaces.** `ADMIN_TOKEN` covers every namespace. The app's account can carry a
-  plain field `namespaces` (set by the operator in the connection link) and refuse any
-  other namespace before calling hoard. Different agents get different accounts. VERIFY
-  that Executor lets a scoped connection pin one linked account, so an agent cannot pick
-  another.
-- **Approvals.** Every write tool gets `always()` approval in app code, as the
-  executor-apps authoring guide does for mutations. Approval is only a real human step
-  when the agent's connection uses `browser` (or a client that shows `native`
-  elicitation). The default OAuth `/mcp` URL is `automatic`, which accepts approvals
-  without a prompt. The operator's setup step must pick `browser` for agent connections.
+1. **Not exposed, and not reachable with the agent token at all:** `delete_repo`,
+   `gc_sweep` and `gc_restore`. They stay `curl` with `ADMIN_TOKEN` or `GC_TOKEN`.
+2. **Hard limits enforced in a service,** `server/services/agent-policy.ts`, which every
+   MCP tool calls before acting. A test checks that each write tool goes through it.
+3. **Tool annotations** (`readOnlyHint`, `destructiveHint`, `idempotentHint`). Clients
+   such as Claude Code use them to decide when to ask the developer before a call. This
+   is a convenience, not a security boundary.
+4. **An audit line per call** with the tool, namespace, repo, agent label, token fingerprint and
+   result, read with `void project logs`. Never the token.
 
-## 3. Auth
+| Tool               | Service it calls              | Kind                                    | Annotations | Limits (section 4.1)                  |
+| ------------------ | ----------------------------- | --------------------------------------- | ----------- | ------------------------------------- |
+| `list_repos`       | new list service (M1)         | read                                    | read-only   | allowed namespaces, page size 100     |
+| `list_tokens`      | token list (existing)         | read                                    | read-only   | allowed namespaces                    |
+| `gc_status`        | GC repo list (existing)       | read                                    | read-only   | allowed namespaces only in the answer |
+| `gc_last_report`   | weekly summary (M6, optional) | read                                    | read-only   | allowed namespaces only in the answer |
+| `create_repo`      | create (existing)             | write                                   | none        | namespace, TTL cap, daily create cap  |
+| `mint_token`       | mint (existing)               | write                                   | none        | namespace, TTL cap, active token cap  |
+| `revoke_token`     | revoke (existing)             | write, recoverable by minting a new one | destructive | namespace                             |
+| `fork_repo`        | fork (existing)               | write, costs R2 storage and Class A ops | none        | namespace, TTL cap, daily create cap  |
+| `copy_from_parent` | copy (existing)               | write, idempotent                       | idempotent  | namespace                             |
 
-- `ADMIN_TOKEN` and `GC_TOKEN` (or the scoped credential from M2) are entered once by
-  the operator through an Executor connection link in a browser, never pasted into a
-  chat or an agent config. They stay in Infisical `prod:/hoard` as the source of truth.
-- Agents authenticate to Executor with OAuth through a scoped connection (one per agent
-  or per team of agents), limited to this app and to the default tools above. Personal
-  access tokens act as the operator with full rights and are refused on scoped URLs, so
-  agents must not use them.
-- Revoking an agent is done in Executor ("Connected agents") and needs no hoard secret
-  rotation.
-- Defence in depth (M2): a separate hoard secret, `AGENT_ADMIN_TOKEN`, accepted only by
-  a fixed list of admin routes (no repo delete, no GC sweep), with TTL caps enforced by
-  hoard. Executor then never holds `ADMIN_TOKEN` at all. This is a small, readable
-  change to `server/services/admin-auth.ts`: one more constant-time comparison and a
-  route allowlist. Its tradeoff: one more secret to rotate, and two names for "admin" in
-  logs. Generated with `pnpm run secrets gen AGENT_ADMIN_TOKEN` (newsecret skill).
-- Audit: hoard logs only a fingerprint of the credential, so it cannot tell agents
-  apart. Executor's call history is the per-agent record. If hoard needs the name too,
-  the app can send an `X-Hoard-Agent` header that hoard logs as a label only, never as
-  authority.
+### 4.1 Limits
 
-## 4. Work, in PR-sized steps
+- **Namespaces:** a plain Worker variable `AGENT_NAMESPACES` (comma separated). A
+  namespace not listed is refused before any Artifacts call. Empty means none, so a
+  missing setting fails closed.
+- **Token lifetime:** tokens returned by `create_repo`, `fork_repo` and `mint_token`
+  default to 1 day and are capped at 7 days (hoard allows a year).
+- **Daily create cap:** before `create_repo` or `fork_repo`, the policy lists the
+  namespace's repos (Artifacts returns a creation time) and refuses if 10 or more were
+  created in the last 24 hours. This uses Artifacts as the counter, so it needs no new
+  storage. Tradeoff: it counts repos made by anyone, and two calls racing can both pass,
+  so it is a brake, not an exact quota.
+- **Active token cap:** `mint_token` refuses if the repo already has 5 or more active
+  tokens (one token list call).
+- **Repo tokens in answers:** `create_repo`, `fork_repo` and `mint_token` return a repo
+  token. That is the point of the call (the agent needs it to push), it opens one repo
+  and it expires. It is never logged. The tool description tells the agent to store it
+  in git's credential helper, not to repeat it.
 
-| Step  | Repo                     | What                                                                                                                                                                                                                                                   | Deploy                             |
-| ----- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
-| M1    | hoard                    | `GET /admin/repos?namespace=<ns>` lists repos (name, created, whether LFS has objects), paged with Artifacts' `cursor`. Service in `server/services/admin.ts`, unit tests with mocked `fetch`, README section                                          | yes, with go-ahead                 |
-| M2    | hoard                    | `AGENT_ADMIN_TOKEN` with a route allowlist and TTL caps; `DECISIONS.md` entry; README security notes                                                                                                                                                   | yes, with go-ahead                 |
-| M3    | hoard                    | the weekly cron writes a small JSON summary (per repo: candidates, bytes, errors, time) to R2 at a fixed key outside repo prefixes, and a read route returns it to the agent credential. Unit tests                                                    | yes, with go-ahead                 |
-| M4    | app repo (see questions) | Executor app package: provider with `hosts: [hoard host]`, `bearer` credential, `namespaces` field, `health` check calling `list_repos`; read tools only. `scripts/check.sh` (typecheck and local Executor deploy) plus unit tests with mocked `fetch` | to a throwaway local Executor only |
-| M5    | app repo                 | write tools with `always()` approvals and TTL caps; tests for the namespace filter, TTL cap and that no tool returns `ADMIN_TOKEN`                                                                                                                     | local Executor                     |
-| M6    | ops                      | deploy the app to executor.troupe.nexus, operator fills the connection link, create one scoped `browser`-mode connection for a test agent, live run against `lfsx-test-` namespace and repos, record in `FINDINGS.md`, clean up                        | operator present                   |
-| later | either                   | `gc_restore` and, if ever wanted, `delete_repo` behind `ADMIN_TOKEN` only; option (a) if a non-Executor client appears                                                                                                                                 | separate decision                  |
+## 5. Rate limits and cost
 
-M1 to M3 are independent of Executor and useful on their own (the README's operators
-gain a list route). M4 depends on M1, M5 on M2, M6 on all.
+- **Unauthenticated requests** are refused after the header check, before the body is
+  parsed and before any Artifacts call. They cost one Worker request ($0.30 per million
+  on Workers Paid). Bodies over 64 KB are refused.
+- **Per-client rate limiting:** Void's config docs show no rate-limit binding (searched
+  `reference/config.md`, 2026-12-06; VERIFY in step M3). A WAF rate-limiting rule needs
+  a zone, which arrives with the custom domain (P1). Until then the daily create cap,
+  the token caps and token rotation are the brakes. A KV or Durable Object counter is
+  possible but is a persistent resource and needs the operator's go (question 6).
+- **Artifacts:** `list_repos`, create, fork and mint each cost operations ($0.15 per
+  1,000 beyond the free 10,000). The create cap adds one list call per create or fork.
+- **R2:** a fork copies up to 1,000 LFS objects per call (Class A operations) and stores
+  shared files twice. The daily create cap bounds it.
+- **Workers CPU:** each call is one stateless request with a few subrequests; well inside
+  the limits.
 
-## 5. Testing
+## 6. Testing
 
-- Hoard routes (M1 to M3): unit tests in `pnpm run check` with mocked `fetch`, like the
-  existing admin tests; one live check each against `lfsx-test-` repos after deploy.
-- App (M4, M5): `scripts/check.sh <id>` from executor-apps (typecheck, tool count, deploy
-  to a throwaway local Executor) and unit tests with mocked `fetch` for argument checks,
-  the namespace filter and TTL caps. The executor-apps guide says not to call real APIs
-  with credentials there, so tests point at `pnpm run dev` or mocks.
-- End to end (M6): from an agent client on a scoped connection, create a `lfsx-test-`
-  repo, push one LFS file with the returned token, mint and revoke a read token, fork,
-  and check that `delete_repo` and `gc_sweep` are absent and that a direct call with the
-  agent credential to `DELETE /admin/...` gets `401`. Confirm a write call waits for a
-  browser approval.
+- **Unit tests** (in `pnpm run check`, so in CI; no secrets): build `Request` objects
+  and call the handler in Node with `fetch` mocked, as the admin tests do. Cases: no or
+  wrong token gives `401`; `ADMIN_TOKEN`, `GC_TOKEN` and a repo token give `401` on
+  `/mcp`; `AGENT_ADMIN_TOKEN` gives `401` on `/admin/` and `/gc/`; an `Origin` header
+  gives `403`; `tools/list` is exactly the table above (no delete, sweep or restore);
+  each limit in 4.1 refuses at its boundary; a namespace not listed makes no Artifacts
+  call; no answer or log line contains a configured secret value.
+- **Integration script** `scripts/mcp-integration.ts`: plain `fetch` JSON-RPC calls (no
+  MCP client dependency) against `pnpm run dev` or production, in a `lfsx-test-`
+  namespace: list, create, push one LFS file with the returned token, mint and revoke a
+  read token, fork, copy-from-parent, check the caps, then delete the test repos with
+  `ADMIN_TOKEN`.
+- **By hand, once per client type:** connect Claude Code (and any other client the team
+  uses) with the header config and run each tool. The MCP Inspector is an option; read
+  its code first (AGENTS.md, third-party code).
 
-## 6. Cost and attack surface
+## 7. Work, in PR-sized steps
 
-- Cloudflare cost: none new beyond Artifacts operations the agents cause (repo create,
-  token mint, list: $0.15 per 1,000 after the free 10,000). Forks double R2 storage for
-  shared LFS files, which is why `fork_repo` needs approval.
-- Hoard attack surface: unchanged by (b) except the new routes in M1 and M3, both
-  behind existing auth. M2 shrinks the blast radius of the credential Executor holds.
-- New trust: Executor (self-hosted at executor.troupe.nexus) and the app code. A
-  compromise there yields whatever credential it holds, which after M2 cannot delete
-  repos or sweep.
+| Step | What                                                                                                                                                                                        | Deploy                     |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| M1   | List repos service in `server/services/admin.ts` (Artifacts `GET /namespaces/:ns/repos`, paged) and `GET /admin/repos?namespace=` for operators. Unit tests, README                         | with go-ahead              |
+| M2   | `AGENT_ADMIN_TOKEN` (`secrets gen`, `env.ts`, auth helper) and `server/services/agent-policy.ts` with the limits in 4.1 and `AGENT_NAMESPACES`. Unit tests, DECISIONS entries for section 1 | none (nothing uses it yet) |
+| M3   | `routes/mcp.ts`: SDK dependency, stateless handler, auth, `Origin` and body checks, audit line, read-only tools. Unit tests. README section "Agents (MCP)" with client setup                | with go-ahead              |
+| M4   | Write tools with annotations, through the policy. Unit tests for every limit                                                                                                                | with go-ahead              |
+| M5   | `scripts/mcp-integration.ts`, live run in a `lfsx-test-` namespace, evidence in FINDINGS, client setup checked for each client type                                                         | operator present           |
+| M6   | Optional: the weekly GC run saves a small JSON summary in R2 under `.gc/`, and `gc_last_report` reads it                                                                                    | with go-ahead              |
+| M7   | Optional, later: read-only tools for repo-token holders, or named agent tokens, if questions 5 or 7 say so                                                                                  | separate decision          |
 
-## 7. Questions for the operator
+M1 and M2 are useful without MCP and can merge first. M3 depends on M1 and M2, M4 on M3,
+M5 on M4. Each step runs `pnpm run check` and keeps CI green.
 
-1. Option (b) as recommended, or do you also want (a) for clients outside Executor?
-2. Where should the app live: a package in this repo (adds the Executor `apps` SDK as a
-   dev dependency here), our fork of executor-apps, or a new repo? Should it be listed
-   in the public catalog (it should not, since hoard is private)?
-3. M2: add `AGENT_ADMIN_TOKEN` so Executor never holds `ADMIN_TOKEN`, or accept
-   `ADMIN_TOKEN` in Executor with app-side gates only?
-4. Agent token limits: default and maximum TTL (proposed 1 day and 7 days), and may
-   agents mint `write` tokens for any repo in their namespaces, or only `read`?
-5. Which namespaces may agents touch, and one connection per agent or one shared?
-6. Should agents ever get `gc_restore`? (`delete_repo` and `gc_sweep` stay operator only
-   in this plan.)
-7. Is the weekly GC summary in R2 (M3) wanted, or is `void project logs` enough?
-8. Who approves writes in `browser` mode, and is a 15-minute approval window acceptable?
+## 8. Open questions (each with the recommended default)
+
+1. **New dependencies:** may hoard add `@modelcontextprotocol/server` (and `zod` if the
+   SDK needs it)? Default: yes, latest that pnpm's release age allows, recorded in
+   DECISIONS.
+2. **Namespaces:** which namespaces go in `AGENT_NAMESPACES`? Default: one team
+   namespace to start, plus the `lfsx-test-` namespace for M5.
+3. **Token lifetime:** default and maximum for agent-minted repo tokens? Default: 1 day
+   and 7 days.
+4. **Write tokens:** may agents mint `write` tokens for any repo in their namespaces, or
+   only `read`? Default: both, under the TTL cap and the cap of 5 active tokens per repo.
+5. **Identity:** one shared `AGENT_ADMIN_TOKEN` with a self-declared `X-Hoard-Agent`
+   label, or one named token per developer? Default: one shared token now; named tokens
+   (M7) when more than about five developers use it.
+6. **Rate limiting:** are the daily create cap (10 per namespace per day) and token caps
+   enough until the custom domain allows a WAF rule, or should hoard add a KV counter
+   now? Default: the caps only; no new resource.
+7. **Repo-token tools:** should developers with only a repo token get read-only tools
+   (repo info, token expiry, LFS usage)? Default: not now; revisit after M5.
+8. **GC summary:** build M6 so agents can read the last GC report? Default: yes, after
+   M5, since `void project logs` is not reachable by agents.
+9. **OAuth clients:** do claude.ai or Claude Desktop connectors need to reach hoard?
+   Default: no; CLI agents with header auth only. OAuth would need Better Auth or the
+   planned Bouncer kit (module 8.7) and is its own plan.
+10. **`revoke_token` for agents:** expose it? Default: yes, marked destructive; a
+    wrongly revoked token is fixed by minting a new one.
 
 ## Sources
 
-- Executor app authoring: github.com/UsefulSoftwareCo/executor-apps (`AUTHORING.md`,
-  `packages/resend/index.ts`), read 2026-12-06.
-- Executor docs: executor.sh/docs (`/mcp`, `/mcp/scoped-connections`,
-  `/mcp/approval-modes`, `/security/credentials`, `/api-keys`), read 2026-12-06. Pages on
-  approvals in general and code mode were not read; VERIFY before M5.
-- Stack module 8.2 (remote MCP) and 8.7 (Bouncer) in `docs/TECH_STACK.md`.
+- Stack module 8.2 (remote MCP server) and 8.7 (Bouncer) in `docs/TECH_STACK.md`.
+- Void docs 1.13.0: `guide/server-routing.md`, `reference/api/handlers.md`,
+  `reference/config.md`, `integrations/agents.md` (no MCP or rate-limit feature found).
 - Artifacts list repos route: `docs/FINDINGS.md` (Artifacts REST API page).
+- MCP specification, streamable HTTP transport (stateless servers, `405` on `GET`,
+  `Origin` checks) and tool annotations. VERIFY against the current revision in M3.
+- The earlier Executor comparison is in this file's git history (commit on 2026-12-06).
