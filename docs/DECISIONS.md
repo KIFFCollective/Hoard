@@ -587,3 +587,24 @@ Entries by period, for finding things quickly:
   call and then says `complete: false`, because a repo-token holder can call it as often as
   they like and each page is a Class A operation; an exact count for larger repos would
   need a stored counter kept by the LFS routes, which is new state and a design change.
+- 2026-12-06 (security review, batch A): the Worker never accepts a GC grace below one
+  day, on any route, and there is no override. Before, `allow_short_grace: true` let
+  any `GC_TOKEN` holder sweep with a 1 second grace, so one call could trash every LFS
+  object of a repo, including uploads from seconds ago (review finding 4a-1, medium). The
+  operator chose the one-day floor everywhere over a new `GC_ALLOW_SHORT_GRACE` setting:
+  no new variable, and production cannot be switched into the unsafe mode by mistake.
+  The flag existed only for `scripts/b9-integration.sh`, which now runs its dry run and
+  sweeps with `scripts/gc.ts --local`: the same `sweepRepo` code, run on the tester's
+  machine against R2 with the R2 keys from `.env`. That needs no special Worker, and the
+  R2 keys already allow anything the sweep does, so `--local` grants nothing new. It
+  accepts a short grace only for repos named `lfsx-test-*`. Listing, marking, restoring
+  and the refusals still go through the Worker under test.
+  The review's optional guard is also in, in a narrow form: in sweep mode, the weekly
+  run and `scripts/gc.ts --sweep` refuse a repo Artifacts still has when its mark step
+  found no references at all. That case is far more likely a broken mark (or the C-1
+  scenario, a tampered `gc-mark` that prints nothing) than real garbage. The HTTP sweep
+  route does not refuse it: whoever calls it already chose the list, an override flag
+  there would protect nothing against a `GC_TOKEN` holder, and the route is how an
+  operator sweeps a repo that truly has no references, after checking it. Tradeoff,
+  flagged: the guard catches an empty list only. A tampered mark step that prints one
+  real oid still passes; batch B (a fresh sandbox per repo) is the fix for that.

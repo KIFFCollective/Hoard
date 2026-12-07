@@ -9,16 +9,23 @@
 //   --sweep                    really move the candidates to .trash/ (each move is logged)
 //   --repo <namespace>/<name>  only this repo (default: every repo with objects in R2)
 //   --restore <oid> [<oid>..]  with --repo: copy objects back from .trash/
-//   --grace-seconds <n>        use a shorter grace; refused below one day unless you also
-//                              pass --allow-short-grace (for tests only)
+//   --grace-seconds <n>        use another grace; the Worker refuses anything below one day
+//   --local                    for tests: run the sweep half on this machine, straight
+//                              against R2 with the R2 keys in .env, instead of through the
+//                              Worker. Only here may --grace-seconds go below one day, and
+//                              then only for repos named lfsx-test-* (scripts/b9-integration.sh).
+//                              Listing, marking and restoring still go through the Worker.
 //
 // Needs bash, git and git-lfs on this machine (the mark step is scripts/gc-mark.sh), and in
 // .env: ACCOUNT_ID, GC_TOKEN (the /gc/ routes) and ADMIN_TOKEN (to mint the 10 minute read
-// token the mark step clones with). Tokens are never printed.
+// token the mark step clones with), plus R2_ACCESS_KEY, R2_SECRET_ACCESS_KEY and
+// R2_LFS_BUCKET for --local. Tokens are never printed.
 
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { parseArgs } from "node:util";
+import { sweepRepo } from "../server/services/gc.ts";
+import { GRACE_MS, MIN_GRACE_MS } from "../server/services/gc-policy.ts";
 
 const run = promisify(execFile);
 
@@ -29,7 +36,7 @@ const { values, positionals } = parseArgs({
     repo: { type: "string" },
     restore: { type: "boolean", default: false },
     "grace-seconds": { type: "string" },
-    "allow-short-grace": { type: "boolean", default: false },
+    local: { type: "boolean", default: false },
   },
 });
 
@@ -89,17 +96,47 @@ interface Report {
   failure: string | null;
 }
 
+// --local: the same sweep code the Worker runs (server/services/gc.ts), called on this
+// machine. A grace below one day is accepted only for throwaway test repos, so a typo can
+// never trash young objects of a real repo.
+async function sweepLocally(
+  namespace: string,
+  repo: string,
+  referenced: string[],
+  mode: "report" | "sweep",
+): Promise<Report> {
+  const seconds = values["grace-seconds"];
+  const graceMs = seconds === undefined ? GRACE_MS : Number(seconds) * 1000;
+  if (!Number.isFinite(graceMs) || graceMs < 1000) throw new Error("bad --grace-seconds");
+  if (graceMs < MIN_GRACE_MS && !repo.startsWith("lfsx-test-")) {
+    throw new Error("a grace below one day is only for repos named lfsx-test-*");
+  }
+  const r2 = {
+    accountId,
+    accessKeyId: need("R2_ACCESS_KEY"),
+    secretAccessKey: need("R2_SECRET_ACCESS_KEY"),
+    bucket: need("R2_LFS_BUCKET"),
+  };
+  return sweepRepo(r2, namespace, repo, new Set(referenced), { mode, graceMs });
+}
+
 async function gcRepo({ namespace, repo, exists }: Repo, mode: "report" | "sweep") {
   const name = `${namespace}/${repo}`;
   const referenced = exists ? await mark(namespace, repo) : [];
+  // As in the weekly run (gc-run.ts): no references at all in a repo Artifacts still has
+  // looks like a broken mark step, so it is never swept from here.
+  if (exists && referenced.length === 0 && mode === "sweep") {
+    throw new Error("no references found in a repo Artifacts still has; check it by hand");
+  }
   console.log(`\n${name}${exists ? "" : "  (orphan: no such repo in Artifacts)"}`);
   const body: Record<string, unknown> = { referenced };
   if (values["grace-seconds"] !== undefined) body.grace_seconds = Number(values["grace-seconds"]);
-  if (values["allow-short-grace"]) body.allow_short_grace = true;
 
   // A sweep moves at most 1,000 objects per call; repeat until none remain or none move.
   for (let round = 0; round < 1000; round++) {
-    const report = (await call(`/gc/repos/${name}/${mode}`, gcToken, body)) as Report;
+    const report = values.local
+      ? await sweepLocally(namespace, repo, referenced, mode)
+      : ((await call(`/gc/repos/${name}/${mode}`, gcToken, body)) as Report);
     if (round === 0) {
       console.log(
         `  ${report.objects_listed} objects: ${report.objects_referenced} referenced, ` +

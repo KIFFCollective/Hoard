@@ -158,6 +158,9 @@ async function markRepo(
   }
 }
 
+export const EMPTY_MARK_REFUSAL =
+  "the mark step found no references in a repo Artifacts still has; not swept, check it by hand";
+
 export async function runGc(deps: GcRunDeps): Promise<GcRunSummary> {
   const startedAt = deps.now();
   const { repos, unchecked } = await deps.discover();
@@ -176,6 +179,12 @@ export async function runGc(deps: GcRunDeps): Promise<GcRunSummary> {
         if (exists) {
           sandbox ??= await deps.getSandbox();
           referenced = await markRepo(sandbox, deps, namespace, repo);
+          // A repo Artifacts still has, with objects in R2 but no reference at all, is
+          // more likely a broken mark step than real garbage, so it is never swept
+          // automatically. An operator can sweep it by hand after checking.
+          if (referenced.size === 0 && deps.mode === "sweep") {
+            throw new Error(EMPTY_MARK_REFUSAL);
+          }
         } else {
           referenced = new Set();
         }

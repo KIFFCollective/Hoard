@@ -462,7 +462,9 @@ How it works:
 `crons/gc.ts` runs Sundays at 03:00 UTC. It starts a Cloudflare Sandbox (a container
 built from `sandbox/Dockerfile`, with git and git-lfs) for the mark step, one repo at a
 time, with a read token that lives 10 minutes and is passed in the environment only. A
-repo whose mark step fails is never swept. `GC_MODE` decides what the run does with the
+repo whose mark step fails is never swept, and neither is a repo Artifacts still has whose
+mark step found no LFS references at all: that looks like a broken mark, so the run
+records it as failed and leaves it for an operator to check. `GC_MODE` decides what the run does with the
 garbage: `report` (the default) writes one `gc-candidate` log line per file it would
 move, `sweep` moves them. To turn sweeping on, set `GC_MODE` to `sweep` (a Worker
 variable or secret: `pnpm exec void secret put GC_MODE`) and deploy, after reading a
@@ -510,6 +512,10 @@ PROXY=$HOARD node --env-file=.env scripts/gc.ts --repo team/cheese --sweep
 PROXY=$HOARD node --env-file=.env scripts/gc.ts --repo team/cheese --restore <oid> <oid>
 ```
 
+`--sweep` also refuses a live repo whose mark found no references. If such a repo really
+has only garbage (for example uploads whose push never arrived), check it, then call the
+sweep route yourself with `{"referenced": []}`.
+
 ### Routes (`Authorization: Bearer <GC_TOKEN>`)
 
 `GC_TOKEN` opens only these routes, and `ADMIN_TOKEN` does not open them.
@@ -522,9 +528,11 @@ PROXY=$HOARD node --env-file=.env scripts/gc.ts --repo team/cheese --restore <oi
 | `POST /gc/repos/<ns>/<name>/sweep`   | Same body. Moves the garbage to `.trash/`. At most 1,000 per call; repeat while `more_candidates_remaining`. |
 | `POST /gc/repos/<ns>/<name>/restore` | Body `{"oids": [oids]}`. Copies files back from `.trash/`. A restored file counts as new for 14 days.        |
 
-`referenced` must always be present, even when empty; a missing list is refused. A
-shorter grace (`grace_seconds`) is only accepted together with `"allow_short_grace":
-true`, for tests.
+`referenced` must always be present, even when empty; a missing list is refused. The
+grace (`grace_seconds`) can be longer than 14 days or shorter, but never below one day
+(86400), on every route. There is no override. Tests that need a grace of seconds run the
+sweep on their own machine with `scripts/gc.ts --local`, straight against R2, and only
+for repos named `lfsx-test-*` (`scripts/b9-integration.sh`).
 
 ### Restoring
 

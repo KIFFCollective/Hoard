@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/tes
 import type { GcMode, RepoPrefix, SweepReport } from "../server/services/gc.ts";
 import {
   MARK_BUDGET_MS,
+  EMPTY_MARK_REFUSAL,
   runGc,
   type GcRunDeps,
   type GcRunReport,
@@ -161,8 +162,31 @@ describe("runGc", () => {
     expect(summary.outcomes[0]?.result).toBe("orphan");
   });
 
+  test("a live repo whose mark found no references is never swept", async () => {
+    const h = harness([live("cheese"), live("brie")], [{ stdout: "" }, { stdout: "" }], "sweep");
+    const summary = await runGc(h.deps);
+    expect(h.swept).toEqual([]);
+    expect(summary.outcomes.map((o) => o.result)).toEqual(["failed", "failed"]);
+    expect(summary.outcomes[0]?.detail).toBe(EMPTY_MARK_REFUSAL);
+  });
+
+  test("an empty mark is still reported in report mode, where nothing moves", async () => {
+    const h = harness([live("cheese")], [{ stdout: "" }], "report");
+    await runGc(h.deps);
+    expect(h.swept).toEqual([{ repo: "team/cheese", referenced: [], mode: "report" }]);
+  });
+
   test("sweep mode is passed on; report mode logs one line per candidate", async () => {
-    const sweepRun = harness([live("cheese")], [{ stdout: "" }], "sweep");
+    const sweepRun = harness(
+      [live("cheese")],
+      [
+        {
+          stdout: `${oid(1)}
+`,
+        },
+      ],
+      "sweep",
+    );
     await runGc(sweepRun.deps);
     expect(sweepRun.swept[0]?.mode).toBe("sweep");
 

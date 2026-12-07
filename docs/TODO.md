@@ -22,8 +22,11 @@ before deploys and new resources. Finished work is recorded in the roadmaps,
   against production with a short read token and revoke it.
 - **[Agent] Deploy security review batch C** with the go-ahead (no new secrets or
   resources): LFS batch cap of 100 and a 64 KiB body limit, `service`-only proxy logs,
-  `redirect: "manual"` upstream (DECISIONS, 2026-12-06). Batches A (short-grace GC flag)
-  and B (GC sandbox hardening) are still open and need the maintainer.
+  `redirect: "manual"` upstream (DECISIONS, 2026-12-06).
+- **[Agent] Deploy security review batch A** with the go-ahead (no new secrets or
+  resources): the GC grace is never below one day on the Worker, and an empty mark is
+  never swept (DECISIONS, 2026-12-06). Batch B (GC sandbox hardening) is still open and
+  needs Docker and the maintainer.
 - **[Agent] Check the MCP setup for Cursor, VS Code and Codex** when a machine with them
   is available, and add each one's config to the README ("Agents (MCP)"). Only Claude
   Code was checked (FINDINGS M5).

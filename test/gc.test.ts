@@ -50,14 +50,15 @@ describe("policy", () => {
     expect(trashKey("team", "cheese", oid(1))).toBe(`.trash/${key(1)}`);
   });
 
-  test("a grace below one day needs the explicit test flag", () => {
-    expect(chooseGraceMs(undefined, undefined)).toBe(GRACE_MS);
-    expect(chooseGraceMs(60, undefined)).toBeNull();
-    expect(chooseGraceMs(60, "yes")).toBeNull();
-    expect(chooseGraceMs(60, true)).toBe(60_000);
-    expect(chooseGraceMs(0, true)).toBeNull();
-    expect(chooseGraceMs("7", true)).toBeNull();
-    expect(chooseGraceMs(2 * 86_400, undefined)).toBe(2 * 86_400_000);
+  test("a grace below one day is always refused", () => {
+    expect(chooseGraceMs(undefined)).toBe(GRACE_MS);
+    expect(chooseGraceMs(60)).toBeNull();
+    expect(chooseGraceMs(0)).toBeNull();
+    expect(chooseGraceMs(86_399)).toBeNull();
+    expect(chooseGraceMs("86400")).toBeNull();
+    expect(chooseGraceMs(Number.NaN)).toBeNull();
+    expect(chooseGraceMs(86_400)).toBe(86_400_000);
+    expect(chooseGraceMs(2 * 86_400)).toBe(2 * 86_400_000);
   });
 });
 
@@ -344,24 +345,27 @@ describe("GC routes", () => {
     expect([...r2.objects.keys()].sort()).toEqual([`.trash/${key(2)}`, key(1)]);
   });
 
-  test("a short grace is refused without the test flag, and honoured with it", async () => {
+  test("a short grace is refused on both routes, even with allow_short_grace", async () => {
     r2.put(key(1), 0.01, now);
-    const refused = await handleSweep(
-      post("/x", { referenced: [], grace_seconds: 5 }),
+    for (const mode of ["report", "sweep"] as const) {
+      for (const body of [
+        { referenced: [], grace_seconds: 5 },
+        { referenced: [], grace_seconds: 5, allow_short_grace: true },
+        { referenced: [], grace_seconds: 86_399, allow_short_grace: true },
+      ]) {
+        const response = await handleSweep(post("/x", body), settings, "team", "cheese", mode);
+        expect(response.status).toBe(400);
+      }
+    }
+    expect([...r2.objects.keys()]).toEqual([key(1)]);
+    const oneDay = await handleSweep(
+      post("/x", { referenced: [], grace_seconds: 86_400, allow_short_grace: true }),
       settings,
       "team",
       "cheese",
       "report",
     );
-    expect(refused.status).toBe(400);
-    const allowed = await handleSweep(
-      post("/x", { referenced: [], grace_seconds: 5, allow_short_grace: true }),
-      settings,
-      "team",
-      "cheese",
-      "report",
-    );
-    expect(allowed.status).toBe(200);
+    expect(oneDay.status).toBe(200);
   });
 
   test("bad names are refused before R2 is touched", async () => {

@@ -7,8 +7,10 @@
 #
 # Needs .env (ACCOUNT_ID, ARTIFACTS_NAMESPACE, R2_*, ADMIN_TOKEN, GC_TOKEN, the same values
 # as the hoard under test), the namespace's template repo, and git with git-lfs.
-# GRACE (default 20) is the grace period in seconds: the sweep accepts a short grace only
-# with the explicit test flag. The refresh age of the upload batch (13 days) is fixed, so
+# GRACE (default 20) is the grace period in seconds. The Worker never accepts a grace below
+# one day, so the dry run and sweeps use `scripts/gc.ts --local`: the same sweep code, run
+# on this machine against R2 with the R2 keys in .env. Listing, marking, restoring and the
+# refusals still go through the Worker under test. Needs no special Worker. The refresh age of the upload batch (13 days) is fixed, so
 # that rule is covered by unit tests only.
 
 set -u
@@ -201,7 +203,7 @@ check $? "not marked: B, C, E"
 check $? "exactly two oids marked"
 cd "$ROOT" || exit 1
 
-GC="node --env-file=.env scripts/gc.ts --repo $NAMESPACE/$REPO --grace-seconds $GRACE --allow-short-grace"
+GC="node --env-file=.env scripts/gc.ts --repo $NAMESPACE/$REPO --grace-seconds $GRACE --local"
 
 say "-- 4: dry run (the default) lists B and C and moves nothing"
 PROXY="$PROXY" $GC >"$WORK/dry.txt" 2>&1
@@ -221,6 +223,8 @@ check $? "nothing in .trash/ yet"
 say "-- 5: the report route alone changes nothing; the sweep route needs an explicit reference list"
 [ "$(gc_status "$GC_TOKEN" POST "/gc/repos/$NAMESPACE/$REPO/sweep" '{}')" = "400" ]
 check $? "sweep without a referenced list: 400"
+[ "$(gc_status "$GC_TOKEN" POST "/gc/repos/$NAMESPACE/$REPO/sweep" "{\"referenced\":[],\"grace_seconds\":$GRACE,\"allow_short_grace\":true}")" = "400" ]
+check $? "the Worker refuses a grace below one day, even with allow_short_grace: 400"
 
 say "-- 6: sweep"
 PROXY="$PROXY" $GC --sweep >"$WORK/sweep.txt" 2>&1
