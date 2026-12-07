@@ -13,7 +13,7 @@
 // for 30 days. Nothing here tries to be cleverer than that.
 
 import { checkAdminAuth } from "./admin-auth.ts";
-import { ArtifactsApiError, getRepo, type ArtifactsApiSettings } from "./artifacts-api.ts";
+import { listRepos, MAX_REPO_PAGE_SIZE, type ArtifactsApiSettings } from "./artifacts-api.ts";
 import { GRACE_MS, isOlderThan, MIN_GRACE_MS, trashKey, TRASH_PREFIX } from "./gc-policy.ts";
 import {
   copyObject,
@@ -42,6 +42,12 @@ export const MAX_MOVES_PER_CALL = 1000;
 // listing that is hours old (FINDINGS R8, race 3).
 export const MAX_SWEEP_MS = 60 * 60 * 1000;
 
+// A sweep refuses a reference list made longer ago than this (gc-scale.md, section 6.1).
+// The batch's one-day margin only covers a push that lands within a day of the mark that
+// fed the sweep, so mark and sweep must run close together. Today they run seconds apart;
+// the check keeps it that way if the two ever move into separate steps.
+export const MAX_MARK_AGE_MS = 60 * 60 * 1000;
+
 // Upper bound on the reference list a call accepts, to bound memory and body size.
 export const MAX_REFERENCED_OIDS = 500_000;
 
@@ -59,6 +65,10 @@ export interface Selection {
   young: number;
   // Keys under the repo's prefix that are not "<prefix><oid>"; never touched.
   malformed: number;
+  // The oldest LastModified among the young unreferenced objects, or null when there are
+  // none. Once it passes the grace, that object becomes a candidate, so the repo is worth
+  // a new mark then (gc_repo_state.revisit_at).
+  oldestYoung: Date | null;
 }
 
 // --- parsing -------------------------------------------------------------------------
@@ -105,7 +115,13 @@ export function selectCandidates(
   graceMs: number,
   now: Date,
 ): Selection {
-  const selection: Selection = { candidates: [], referenced: 0, young: 0, malformed: 0 };
+  const selection: Selection = {
+    candidates: [],
+    referenced: 0,
+    young: 0,
+    malformed: 0,
+    oldestYoung: null,
+  };
   for (const { key, size, lastModified } of entries) {
     const oid = key.slice(prefix.length);
     if (!key.startsWith(prefix) || !isValidOid(oid)) {
@@ -114,6 +130,9 @@ export function selectCandidates(
       selection.referenced++;
     } else if (!isOlderThan(lastModified, graceMs, now)) {
       selection.young++;
+      if (selection.oldestYoung === null || lastModified < selection.oldestYoung) {
+        selection.oldestYoung = lastModified;
+      }
     } else {
       selection.candidates.push({ oid, size, lastModified });
     }
@@ -141,6 +160,9 @@ export interface SweepOptions {
   now?: () => Date;
   maxMoves?: number;
   maxSweepMs?: number;
+  // When the reference list was made. When given, a list older than MAX_MARK_AGE_MS is
+  // refused. The HTTP routes do not know it (the caller made the list), so it is optional.
+  markedAt?: Date;
 }
 
 export interface SweepReport {
@@ -152,6 +174,8 @@ export interface SweepReport {
   objects_referenced: number;
   objects_young: number;
   objects_malformed: number;
+  // The oldest young unreferenced object's LastModified (ISO), or null.
+  oldest_young_last_modified: string | null;
   // Objects that would be moved (report) or were selected to be moved (sweep).
   candidates: { oid: string; size: number; last_modified: string }[];
   candidate_bytes: number;
@@ -217,6 +241,12 @@ export async function sweepRepo(
 ): Promise<SweepReport> {
   const clock = options.now ?? (() => new Date());
   const startedAt = clock();
+  if (
+    options.markedAt !== undefined &&
+    startedAt.getTime() - options.markedAt.getTime() > MAX_MARK_AGE_MS
+  ) {
+    throw new Error("the reference list is more than 1 hour old; mark the repo again");
+  }
   const prefix = repoPrefix(namespace, repo);
   const entries = await listAllEntries(r2, prefix);
   const selection = selectCandidates(entries, prefix, referenced, options.graceMs, startedAt);
@@ -231,6 +261,7 @@ export async function sweepRepo(
     objects_referenced: selection.referenced,
     objects_young: selection.young,
     objects_malformed: selection.malformed,
+    oldest_young_last_modified: selection.oldestYoung?.toISOString() ?? null,
     candidates: selection.candidates.map((c) => ({
       oid: c.oid,
       size: c.size,
@@ -306,9 +337,12 @@ export interface RepoPrefix {
 }
 
 // Finds every repo that has objects in R2: top-level prefixes are namespaces, the next
-// level are repos. Names hoard would not accept (such as `.trash`) are ignored. Asks
-// Artifacts about each repo; only a 404 means "orphan", any other error leaves the repo
-// out of the answer so a hiccup can never turn a live repo into garbage.
+// level are repos. Names hoard would not accept (such as `.trash`) are ignored. Whether
+// Artifacts still has a repo comes from one REST list of the namespace's repos (a page is
+// up to 200), not one call per repo. A repo in R2 but not in a complete list is an orphan.
+// If the list fails or does not finish, every repo of that namespace is left out of the
+// answer ("unchecked"), so a hiccup or a partial list can never turn a live repo into
+// garbage (gc-scale.md, section 6.3).
 //
 // `onlyNamespace` limits the work to one namespace (the agents' gc_status tool), so other
 // namespaces are neither listed nor checked, and cost no Artifacts calls.
@@ -322,21 +356,43 @@ export async function discoverRepos(
   const namespaces = onlyNamespace === undefined ? await listChildNames(r2, "") : [onlyNamespace];
   for (const namespace of namespaces) {
     if (!isValidNamespace(namespace)) continue;
-    for (const repo of await listChildNames(r2, `${namespace}/`)) {
-      if (!isValidRepoName(repo)) continue;
-      try {
-        await getRepo(api, namespace, repo);
-        repos.push({ namespace, repo, exists: true });
-      } catch (error) {
-        if (error instanceof ArtifactsApiError && error.status === 404) {
-          repos.push({ namespace, repo, exists: false });
-        } else {
-          unchecked.push(`${namespace}/${repo}`);
-        }
-      }
+    const inR2 = (await listChildNames(r2, `${namespace}/`)).filter(isValidRepoName);
+    if (inR2.length === 0) continue;
+    let inArtifacts: Set<string>;
+    try {
+      inArtifacts = await listAllRepoNames(api, namespace);
+    } catch (error) {
+      console.error(
+        `gc discover ${namespace}: ${error instanceof Error ? error.message : "list failed"}`,
+      );
+      unchecked.push(...inR2.map((repo) => `${namespace}/${repo}`));
+      continue;
     }
+    for (const repo of inR2) repos.push({ namespace, repo, exists: inArtifacts.has(repo) });
   }
   return { repos, unchecked };
+}
+
+// Stops a list that never ends (a cursor that keeps coming back) from running forever:
+// 1,000 pages of 200 is 200,000 repos, far more than one namespace is expected to hold.
+export const MAX_REPO_LIST_PAGES = 1000;
+
+// Every repo name in a namespace, through Artifacts' paged list. Throws when a page fails
+// or the list does not end within MAX_REPO_LIST_PAGES, because a partial list would make
+// live repos look like orphans.
+async function listAllRepoNames(
+  api: ArtifactsApiSettings,
+  namespace: string,
+): Promise<Set<string>> {
+  const names = new Set<string>();
+  let cursor: string | null = null;
+  for (let page = 0; page < MAX_REPO_LIST_PAGES; page++) {
+    const result = await listRepos(api, namespace, MAX_REPO_PAGE_SIZE, cursor);
+    for (const repo of result.repos) names.add(repo.name);
+    if (result.cursor === null) return names;
+    cursor = result.cursor;
+  }
+  throw new Error(`the repo list did not end after ${MAX_REPO_LIST_PAGES} pages`);
 }
 
 // The names directly below a prefix ("" or "<namespace>/"), through R2's delimiter listing.

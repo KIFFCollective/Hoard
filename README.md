@@ -459,9 +459,23 @@ How it works:
 
 ### The weekly run
 
-`crons/gc.ts` runs Sundays at 03:00 UTC. It starts a Cloudflare Sandbox (a container
-built from `sandbox/Dockerfile`, with git and git-lfs) for the mark step, one repo at a
-time, with a read token that lives 10 minutes and is passed in the environment only. A
+`crons/gc.ts` runs Sundays at 03:00 UTC. It finds the repos with LFS files in R2, checks
+them against Artifacts' repo list (a repo in R2 that the list does not have is an orphan;
+if the list fails, that namespace is skipped this week), and takes them one at a time:
+repos that are due first, then the others while its 10 minutes last. For each live repo it
+starts a fresh Cloudflare Sandbox (a container built from `sandbox/Dockerfile`, with git
+and git-lfs) for the mark step, destroyed when that repo is done, with a read token that
+lives 10 minutes and is passed in the environment only. The sweep refuses a reference list
+more than 1 hour old.
+
+A repo is due when it was never marked in sweep mode, when its last attempt failed, when
+an upload's grace has passed (step 4 sets that), when a young unreferenced file comes of
+age, after 30 days without a mark, and always when it is an orphan. That state is one row
+per repo in the `gc_repo_state` table of hoard's D1 database (`db/schema.ts`; `void deploy`
+creates the database and applies `db/migrations/`). A report-mode run does not record a
+mark, so in report mode every repo stays due. If D1 cannot be read, every repo counts as
+due; a failed write is logged and the run goes on. A repo another run started under an
+hour ago is skipped. A
 repo whose mark step fails is never swept, and neither is a repo Artifacts still has whose
 mark step found no LFS references at all: that looks like a broken mark, so the run
 records it as failed and leaves it for an operator to check. `GC_MODE` decides what the run does with the

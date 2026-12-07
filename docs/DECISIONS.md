@@ -618,3 +618,29 @@ Entries by period, for finding things quickly:
   route and Workflow) atomic, while KV hits the 1,000 operations per invocation limit and
   R2 needs a GET per repo. Artifacts `pushed` events are left out because they need one
   subscription per repo.
+- 2026-12-07: GC at scale, step 3 (per-repo unit and state, still in the cron). The weekly
+  cron now plans its run from `gc_repo_state` in D1 (first D1 use in hoard, `db/schema.ts`)
+  and runs due repos first, then the rest while its 10 minutes last. `runOneRepo` is one
+  repo's whole job (fresh sandbox, mark, sweep, state write), ready for the Workflow step.
+  Choices made in the build:
+  - Report mode records `reported`, not a mark time, because `last_marked_at` means "the
+    last mark that fed a sweep". Tradeoff, flagged: until `GC_MODE` is `sweep`, every
+    repo stays due and the run does what it did before step 3, so a report-mode run cannot
+    show the container-hours dirty tracking will save. The alternative, recording marks in
+    report mode, would leave garbage up to 30 days after the switch to sweep mode.
+  - The state only orders work. If D1 cannot be read, every repo counts as due; a failed
+    write is logged and ignored (gc-scale.md 6.3).
+  - The sweep's 1 hour mark-age check uses the time the mark began, the older and safer
+    of the two ends. It is optional in `sweepRepo` because the HTTP routes get their list
+    from the caller and do not know when it was made.
+  - A sweep that stopped early (move cap, time limit or a failed move) sets `revisit_at` to
+    the mark time, so the repo is due again next run.
+  - The sandbox ID is `gc-` plus 32 hex characters of SHA-256 over the run start and the
+    repo name: new per repo and run, and no repo name in container names. Its inactivity
+    timeout is the 5 minute mark timeout plus 2 minutes.
+  - Discovery reads Artifacts' REST repo list per namespace (200 per page, at most 1,000
+    pages) instead of one `getRepo` per R2 prefix. A failed or unfinished list leaves the
+    whole namespace unchecked, never orphaned.
+  - Not in step 3: the ref advertisement hash (`refs_hash` stays null until the Workflow
+    step computes it), so a push that drops refs is caught by the 30 day pass or by time
+    left over in the run, not at once. The upload marker is step 4.

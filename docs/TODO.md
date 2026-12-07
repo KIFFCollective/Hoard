@@ -18,6 +18,13 @@ before deploys and new resources. Finished work is recorded in the roadmaps,
 - **[Agent] GC at scale: run the R9 spike** (`docs/roadmap/gc-scale.md`, section 8, step 2).
   Design approved 2026-12-06 (option C, D1 state, concurrency 10). Build steps wait for
   the spike's findings on V1 to V5.
+- **[Agent] Deploy GC at scale step 3** with the go-ahead. Step 3 (per-repo unit and D1
+  state, still in the cron) is built and tested locally (DECISIONS, 2026-12-07). The
+  deploy is the first with a D1 database: `void deploy` creates it and applies
+  `db/migrations/`, so the deploy token may need D1: Edit (gc-scale.md, decision 4). After
+  it, check `wrangler d1 execute` (or the dashboard) shows `gc_repo_state`, and read the
+  next Sunday run's `gc-run` line (`due`, `not_reached_due`). Next build step: step 4, the
+  upload marker in the LFS batch route.
 - **[Agent] MCP plan:** M1 to M7 are done and deployed (`docs/roadmap/mcp.md`); the M5
   integration run passed 64 of 64 against production. M7 (repo tools on
   `/mcp/<namespace>/<repo>` for repo-token holders) is built and deployed (2026-12-07);
@@ -49,8 +56,6 @@ before deploys and new resources. Finished work is recorded in the roadmaps,
   honors `dev.enable_containers`.
 - **[Agent] Rebuild and re-pin the sandbox image** when Void's sandbox SDK version
   changes (the `sandbox-shim` tag in `sandbox/Dockerfile`).
-- **[Agent] Optionally pin the sandbox base image by digest** (it is pinned by tag
-  today).
 
 ## Maintenance
 
