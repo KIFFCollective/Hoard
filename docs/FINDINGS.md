@@ -28,6 +28,7 @@ are not in order. Each line gives the outcome.
 | B8                 | Forks get copies of their parent's LFS objects (SPEC D7).                                          |
 | R8                 | Garbage collection design: mark and sweep, 14 day grace, `.trash/` for 30 days (SPEC D5).          |
 | B9                 | Garbage collection built and deployed 2026-12-06 in report mode.                                   |
+| R9                 | GC at scale spike: `last_push_at` is never set; a ref advertisement hash detects pushes instead.   |
 | Template optional  | Blank repos through `POST /admin/repos`; a global `core.hooksPath` stops git-lfs uploads.          |
 | Unknown namespaces | `GET namespace` checks existence (one `namespace_get` event); `POST /namespaces` creates one.      |
 
@@ -54,6 +55,7 @@ Everything created for the experiment, so it can be deleted. Prefix `lfsx-test-`
 | B9 test runs     | `lfsx-test-b9-<time>` repos in namespace `test` from `scripts/b9-integration.sh`, with R2 keys under `test/<repo>/` and `.trash/test/<repo>/`. The script deletes the repo and every key it made; checked empty afterwards. Also the registry image `hoard-gc:b9` (digest `sha256:aeede1e1...`) in the account's Cloudflare registry, kept: the weekly run uses it.            | 2026-12-06 | Image: `wrangler containers images delete hoard-gc:b9`. Everything else already deleted.                                                                  |
 | B9 production    | Kept on purpose (B9 deploy, approved): container application `hoard-gc-sandbox` with Durable Object class `SandboxV1` on the `hoard` Worker, cron `0 3 * * SUN`, Worker secret `GC_TOKEN` (Infisical `prod:/hoard`), and lifecycle rule `trash-expiry` (`.trash/`, 30 days) on bucket `lfsx-test`.                                                                             | 2026-12-06 | Part of hoard. Rule: `wrangler r2 bucket lifecycle remove lfsx-test trash-expiry`.                                                                        |
 | `lfsx-test-mcp`  | Artifacts namespace for the MCP integration runs (M5), created 2026-12-06 by `scripts/mcp-integration.ts` with `CREATE_NAMESPACE=1`, approved by the operator. Listed in `AGENT_NAMESPACES`. Each run deletes the repos it makes (`lfsx-test-mcp-<t>-*`) and their tokens go with them.                                                                                        | 2026-12-06 | Keep while agents are tested. Then remove it from `AGENT_NAMESPACES` and delete it (empty) with `DELETE .../artifacts/namespaces/lfsx-test-mcp`.          |
+| R9 spike repos   | `lfsx-test-r9-<time>` and `lfsx-test-r9b-<time>` in namespace `test`, from `scripts/r9-last-push.sh` and `scripts/r9-refs-fingerprint.sh`, with their write tokens and one 10 minute read token, never printed. Both scripts delete the repo on exit (HTTP 202 seen for both).                                                                                                 | 2026-12-07 | Already deleted.                                                                                                                                          |
 
 ## Wrong assumptions
 
@@ -2484,3 +2486,88 @@ Worker answers 400 to a 20 second grace with `allow_short_grace: true`. The dry 
 sweep (2 moved) and the orphan sweep (1 moved) ran through `scripts/gc.ts --local`; the
 repo `lfsx-test-b9-1796610088` and every R2 key it made were removed by the script
 (covered by the "B9 test runs" row of the resources table).
+
+## R9: garbage collection at scale, spike (2026-12-07)
+
+The five VERIFY items of `docs/roadmap/gc-scale.md` (section 8, step 2). Read only against
+production except two throwaway repos (resources table). No deploy, no Docker.
+
+### V1: does the REST `last_push_at` change after a push? No
+
+`scripts/r9-last-push.sh` (repo `lfsx-test-r9-1796615129`, namespace `test`):
+
+```
+create                          get: last_push_at=null updated_at=2026-12-07T03:45:29.641Z  list: null
+push 1 straight to Artifacts    get: last_push_at=null updated_at unchanged                  list: null
+  (checked after 5 s and 30 s)
+push 2 through hoard            get: last_push_at=null updated_at unchanged                  list: null
+  (checked after 5 s and 30 s)
+delete repo -> 202
+```
+
+Also `GET test/repos?sort=last_push_at` (read only, 2026-12-07): `test`, `template` and
+`lfsx-test-seed` all have `last_push_at: null`, although `test/test` has had many pushes
+since 2026-11-07 (R3 onwards). Same as R7 saw through the binding. Neither `last_push_at`
+nor `updated_at` can tell GC that a repo changed.
+
+Replacement found, `scripts/r9-refs-fingerprint.sh` (repo `lfsx-test-r9b-1796615223`):
+a SHA-256 of the protocol v0 ref advertisement (`GET info/refs?service=git-upload-pack`,
+no `Git-Protocol` header) with a read token.
+
+```
+empty repo        read token: 200, 334 bytes, sha256 9723561680782760   (twice, same hash)
+                  account API token: 401
+after push 1      read token: 200, 384 bytes, sha256 2b583f29187ee7bd   (twice, same hash)
+after push 2      read token: 200, 446 bytes, sha256 76a3087b4c11d4e2   (new branch listed)
+```
+
+The hash is stable between reads and changes on every push, including a new branch. The
+account API token is refused, so each check needs a repo read token (a token operation,
+billed 5 to 1). A ref advertisement alone is not an Artifacts event (B5), so the check
+itself is free. The advertisement contains NUL bytes (the capability separator); code must
+hash the raw bytes.
+
+### V2: does `getSandbox` work inside a Void Workflow step? Very likely, not run live
+
+Void 1.13.0's `dist/runtime/workflows/entry.mjs` wraps the Workflow's `run` and every
+`step.do` callback in `withRuntimeEnv(env, ...)`. That is the runtime env that
+`getSandbox` reads (built bundle: `let s=e(), c=s[...]`, then the binding named by
+`__setSandboxBindingName("SANDBOX")`). Cron and route handlers use the same wrapper, and
+the cron already starts the sandbox in production. A live check needs a deploy or Docker;
+it is folded into the first Workflow PR's integration run.
+
+### V3: what instance cap does the sandbox container get? None, by design
+
+The built `dist/ssr/wrangler.json` has `containers[0]` = `hoard-gc-sandbox`,
+`scheduling_policy: "durable_object"`, no `max_instances` and no `instance_type`. The
+production application (read-only API, 2026-12-07) has the same: `configuration: {}`,
+0 active instances. The scheduling policy page (modified 2026-12-03) says "The
+`durable_object` policy does not support `max_instances`"; running instances count toward
+the account limits, and the size is chosen at `ctx.container.start()` (default `lite`).
+Void's `SandboxV1` sets `instanceType = "basic"` and passes it to `container.start`, so
+`basic` is used. Consequence: the Workflow's `concurrency.limit` is the only cap on
+parallel containers, so it must be set.
+
+### V4: fresh sandbox start time. Not measurable yet
+
+Production has never started the GC container: `.gc/last-run.json` does not exist yet
+(the manual dry run of 2026-12-06 used the admin route, not the container), and the first
+scheduled run is 2026-12-13 03:00 UTC. Measuring now would need a deploy, Docker, or
+triggering production GC. Plan: read the per-repo timings of the 2026-12-13 run from
+`void project logs`, and keep the 15 s per sandbox assumption until then.
+
+### V5: deploy credential for Workflows and D1. Partly answered
+
+`void cloudflare status`: deploys use Void's OAuth login for the one account, which
+already deployed a Durable Object, a container application and a cron. Void's Workflows
+guide says paid Workflow settings need Account Settings: Read; a concurrency limit of 10
+is below the 100 that needs Workers Paid, so it may not need it. Whether the OAuth login
+covers D1 and Workflows cannot be checked without a deploy (no scopes are shown, and no
+local wrangler is installed). Void deploys are staged, so a missing permission fails the
+deploy before traffic moves. Checked at the first Workflow deploy, with the operator.
+
+### Design consequence
+
+`docs/roadmap/gc-scale.md` is updated: the push signal is the ref advertisement hash,
+checked by each repo's Workflow instance before it starts a container, instead of
+`last_push_at` in the planner.

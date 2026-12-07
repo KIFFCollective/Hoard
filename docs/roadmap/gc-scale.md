@@ -4,6 +4,12 @@ Status (2026-12-06): design approved by the maintainer on PR #20, with the answe
 section 9. No code, no deploy, no Cloudflare resources created yet. The next step is the
 R9 spike (section 8, step 2); build steps wait for its findings.
 
+Updated 2026-12-07 after the R9 spike (FINDINGS R9): `last_push_at` is never set by
+Artifacts, so the push signal is now a hash of each repo's ref advertisement, checked by the
+repo's Workflow instance before it starts a container. This changes who decides "pushed
+since the last mark" (the instance, not the planner) and adds one read token per repo per
+week (about $1.30 a month at 10,000 repos). The operator should confirm this change.
+
 Problem: B9's scheduled run (`crons/gc.ts`, `server/services/gc-run.ts`) uses one sandbox,
 one cron invocation a week, stops starting repos after 10 minutes, and spends about a
 minute per repo. That is about 10 repos a week. hoard must handle 10,000 repos. The
@@ -28,9 +34,10 @@ D1 database, both provisioned by Void from the code; no event subscription.
   are marked. At the chosen concurrency of 10, a full pass takes about 2 hours at 1,000
   repos (the expected size during incubation) and about 21 hours at 10,000.
 - Artifacts `pushed` events exist, but only as one subscription per repo. They are rejected
-  as the dirty signal for now (section 3.1). The repo list's `last_push_at` field plus a
-  marker written by hoard's own LFS batch route is simpler, if `last_push_at` is really
-  filled in (VERIFY V1; R7 saw it stay null after a push through the binding).
+  as the dirty signal for now (section 3.1). A hash of the repo's ref advertisement (free
+  `info/refs`, one read token) plus a marker written by hoard's own LFS batch route is
+  simpler. The repo list's `last_push_at` would have been simpler still, but R9 found
+  Artifacts never fills it in.
 - R2 event notifications do not help (section 3.2).
 - Option (a), cron plus a Queue, is a close second and about as simple. (c) wins on
   per-repo status, instance IDs that de-duplicate, and per-step retries (section 5).
@@ -197,17 +204,17 @@ Containers (limits, pricing, Void sandbox guide):
 Garbage appears only when something changes, so a repo that did not change since its last
 mark has nothing new to free, with two exceptions that the state must remember.
 
-| Source of garbage (R8)                                                                                               | Signal                                                      | When the repo becomes due                                |
-| -------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------- |
-| A push that drops refs (force push, deleted branch or tag)                                                           | `last_push_at` newer than `last_marked_at` (REST repo list) | next planner run                                         |
-| An upload whose commit was never pushed (G1)                                                                         | hoard's LFS batch route saw an `upload` for the repo        | upload time + 14 day grace                               |
-| An object that was unreferenced but young at the last mark                                                           | the last sweep report had young unreferenced objects        | oldest such object's `LastModified` + grace              |
-| Anything missed: pushes made with an Artifacts token straight to Artifacts if `last_push_at` fails, lost state, bugs | none                                                        | `last_marked_at` older than 30 days (full-pass fallback) |
-| Orphan prefix (R2 prefix, no Artifacts repo)                                                                         | discovery: in R2, not in the repo list                      | next planner run (no container needed)                   |
+| Source of garbage (R8)                                      | Signal                                               | When the repo becomes due                                |
+| ----------------------------------------------------------- | ---------------------------------------------------- | -------------------------------------------------------- |
+| A push that drops refs (force push, deleted branch or tag)  | ref advertisement hash differs from `refs_hash` (R9) | next weekly check                                        |
+| An upload whose commit was never pushed (G1)                | hoard's LFS batch route saw an `upload` for the repo | upload time + 14 day grace                               |
+| An object that was unreferenced but young at the last mark  | the last sweep report had young unreferenced objects | oldest such object's `LastModified` + grace              |
+| Anything missed: lost state, a hash check that failed, bugs | none                                                 | `last_marked_at` older than 30 days (full-pass fallback) |
+| Orphan prefix (R2 prefix, no Artifacts repo)                | discovery: in R2, not in the repo list               | next planner run (no container needed)                   |
 
 Why not only proxy-side push tracking: hoard proxies `git-receive-pack`, but repo create and
 the MCP tools hand out Artifacts tokens whose `remote` is the Artifacts URL, so a push can
-bypass the proxy. `last_push_at` comes from Artifacts and sees every push.
+bypass the proxy. The ref advertisement comes from Artifacts and reflects every push.
 
 State: one row per repo in a D1 table (store chosen in section 4.1).
 
@@ -220,6 +227,7 @@ CREATE TABLE gc_repo_state (
   started_at     TEXT,             -- set when an instance starts, for the overlap check
   revisit_at     TEXT,             -- oldest young unreferenced object + grace
   upload_due_at  TEXT,             -- first unswept upload + grace
+  refs_hash      TEXT,             -- SHA-256 of the ref advertisement at the last mark
   failures       INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (namespace, repo)
 );
@@ -277,11 +285,16 @@ go-ahead. R2 stays the store for reports (`.gc/runs/`), which are written once a
 rarely. KV is ruled out by the 1,000 operations per invocation limit unless the planner
 moves into a Workflow, which adds parts without a gain over D1.
 
-`last_push_at` caveat: R7 saw `lastPushAt: null` from the binding's `info()` after a push.
-The REST list may behave differently, and the account event payloads include `lastPushAt`,
-which suggests it is maintained. If V1 finds it unreliable, the fallback is to treat every
-repo as due weekly (no dirty tracking for pushes) and keep the upload and revisit signals.
-The design still scales; it just marks more.
+Push detection (changed after R9): `last_push_at` stays null after pushes, both through
+hoard and straight to Artifacts, and `updated_at` does not move either. Instead, the
+Workflow instance mints a 10 minute read token, fetches the protocol v0 ref advertisement
+(`GET info/refs?service=git-upload-pack`, not an Artifacts event, so free) and hashes the
+raw bytes. If the hash equals `refs_hash` and no other signal is due, the instance records
+the check and ends without a container. Otherwise it marks and sweeps, then stores the new
+hash. A force push, a deleted branch and a new branch all change the advertisement. Cost:
+one token operation (0.2 billed operations) per repo per week, about 8,700 operations a
+month at 10,000 repos, about $1.30 after the free 10,000. The account API token is refused
+on the Git endpoint (401), so the token is needed.
 
 ## 5. Options compared
 
@@ -318,15 +331,16 @@ Workflow instance for the repo.
 
 The weekly cron (`crons/gc.ts`, kept) becomes a planner: it lists repos from the REST list
 (about 50 calls for 10,000 repos instead of one `getRepo` per repo), reads the due rows
-from `gc_repo_state`,
-picks the due repos, and calls `GcRepo.createBatch({ instances })` 100 at a time. The
+from `gc_repo_state`, and starts an instance for every repo (most end after a free hash
+check, section 4). It calls `GcRepo.createBatch({ instances })` 100 at a time. The
 Workflow `workflows/gc-repo.ts` has `concurrency.limit = N`.
 
 - Instance ID: `gc-<run date>-<first 40 hex of sha-256("<ns>/<repo>")>`. Namespace (63) plus
   repo (100) names do not fit the 100 character ID limit, so the name is hashed and carried
   in params. A second planner run on the same day (manual rerun) gets error `10405` for
   repos already started and skips them.
-- Steps:
+- Steps: 0. `check refs`: mint a read token, hash the ref advertisement, compare with `refs_hash`;
+  end the instance here if nothing is due (no container).
   1. `mark and sweep`: token, fresh sandbox, `gc-mark`, destroy, sweep. One step, retries
      `limit: 2`, `delay: "5 minutes"`, `timeout: "20 minutes"`. Mark and sweep stay in the
      same step on purpose (section 6.1), and the oid list never becomes a step result (it
@@ -435,8 +449,8 @@ Other races:
 - `server/services/gc-run.ts`: the loop goes away. `markRepo` and the per-repo body become a
   function that runs one repo with injected deps (unit tested with fakes, as now). New pure
   functions: `isDue(state, repo, now)` and `planRun(repos, states, now, cap)`.
-- `server/services/gc.ts`: `discoverRepos` uses the REST list (with `last_push_at`) instead
-  of `getRepo` per R2 prefix; the sweep report gains the oldest young unreferenced
+- `server/services/gc.ts`: `discoverRepos` uses the REST list instead of `getRepo` per R2
+  prefix; a new `refsHash(namespace, repo, token)` fetches and hashes the advertisement; the sweep report gains the oldest young unreferenced
   object's `LastModified` for `revisit_at`; the sweep takes the mark time and refuses one
   older than 1 hour.
 - `workflows/gc-repo.ts`: new. `void.config.ts`: `cloudflare.workflows` entry with
@@ -465,6 +479,10 @@ Other races:
    fresh sandbox start and `gc-mark` for a small repo, five runs. V5: does a Workflow with
    `concurrency.limit` and a D1 database deploy with hoard's current deploy token, and
    which permissions are missing? Record in FINDINGS.
+   Done 2026-12-07 (FINDINGS R9): V1 no (use the ref advertisement hash); V2 very likely
+   yes from Void's source, live check in step 5; V3 no cap exists with the
+   `durable_object` policy, so the Workflow's `concurrency.limit` is the only cap; V4 waits
+   for the 2026-12-13 scheduled run's logs; V5 checked at the first Workflow deploy.
 3. **Per-repo unit and state, still in the cron.** Extract `runOneRepo`, add the D1
    schema and `gc_repo_state` (first D1 use in hoard: `void/db`, migrations),
    `isDue`, `planRun`, the 1 hour mark-age check, `revisit_at`, the REST-list discovery,
