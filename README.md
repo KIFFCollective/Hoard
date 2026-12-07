@@ -666,6 +666,9 @@ result). Never the token.
   its parent's LFS files. A fork made in the dashboard or with the Artifacts API has none
   until an operator runs `copy-from-parent` (see "Admin routes"); until then its LFS
   downloads fail. hoard never reads a parent's files on behalf of a fork.
+- One LFS batch request may name at most 100 files (git-lfs's default
+  `lfs.transfer.batchSize`) and be at most 64 KiB. A larger batch gets `422`, a larger
+  body `413`. Leave `lfs.transfer.batchSize` at its default.
 - No LFS file locking. `git lfs lock` is not supported.
 - LFS files nothing references any more (a deleted branch, rewritten history, an upload
   whose push never arrived) are moved to `.trash/` by garbage collection once they are 14

@@ -543,3 +543,28 @@ Entries by period, for finding things quickly:
   repos. A failed save is logged and never fails the run. A missing or unreadable report
   is a tool error that says when the next run is. One report, replaced each week; no
   history (the logs have it).
+- 2026-12-06 (security review, batch C): small tidy-ups from the verified security
+  review. The LFS batch cap drops from 1,000 to 100 objects, the git-lfs default
+  `lfs.transfer.batchSize`; no documented setup raises it, and each object costs one R2
+  HEAD. A batch body whose `Content-Length` is over 64 KiB gets `413` before it is parsed,
+  because parsing has to happen before the access check (the scope depends on
+  `operation`). A full batch of 100 is about 10 KB. Tradeoff, flagged: a body sent without
+  `Content-Length` (chunked) is not counted, since that needs a streaming reader; Workers'
+  own body and CPU limits bound it, and git-lfs always sends the header. The git proxy logs
+  only the `service` query parameter (and `"other"` for any value that is not a Git
+  service) instead of the whole query string, so caller text never lands in the logs. The
+  upstream fetch uses `redirect: "manual"`, like the access check already did: Artifacts
+  sent no redirect in testing (FINDINGS, "Security review batch C"), and if it ever does,
+  git should see the 3xx rather than hoard following it with the caller's token. The GC
+  candidate sort uses `compareByOid`, which returns 0 for equal OIDs. None of these apply
+  to `/mcp`: it already refuses bodies over its own limit by `Content-Length` and makes no
+  upstream proxy fetch.
+- 2026-12-06 (security review, batch D): no rate limiting, for now. The review found no
+  rate limit on the LFS batch route, the GC routes or `/mcp` (findings 2-5, 4a-3, 4b-3).
+  Every route that could be limited already needs a credential (a repo token checked by
+  Artifacts, `GC_TOKEN`, `ADMIN_TOKEN` or `AGENT_ADMIN_TOKEN`), and each call is capped
+  (100 objects per batch, `MAX_MOVES_PER_CALL`, `MAX_REFERENCED_OIDS`, 1,000 copies per
+  call, the `/mcp` body limit). The worst a caller can do is repeat capped work they are
+  already allowed to do. A limit would need a Workers Rate Limiting binding, which is a
+  new resource and a design change, and the operator decided against new rate limiting.
+  Revisit if hoard gets a public or unauthenticated route, or if logs show abuse.

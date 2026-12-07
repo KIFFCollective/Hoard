@@ -1,6 +1,10 @@
 import { describe, expect, test } from "vite-plus/test";
 import {
   buildBatchResponse,
+  handleBatch,
+  isBatchBodyTooLarge,
+  MAX_BATCH_BODY_BYTES,
+  MAX_OBJECTS_PER_BATCH,
   parseBatchRequest,
   parseLfsPath,
   type ObjectStore,
@@ -44,8 +48,50 @@ describe("parseBatchRequest", () => {
     expect(parseBatchRequest({ operation: "upload", objects: [{ oid, size: -1 }] })).toBeNull();
     expect(parseBatchRequest({ operation: "delete", objects: [] })).toBeNull();
     expect(parseBatchRequest(null)).toBeNull();
-    const tooMany = Array.from({ length: 1001 }, () => ({ oid, size: 1 }));
+  });
+
+  test("accepts 100 objects, the git-lfs default batch size, and refuses 101", () => {
+    expect(MAX_OBJECTS_PER_BATCH).toBe(100);
+    const full = Array.from({ length: 100 }, () => ({ oid, size: 1 }));
+    expect(parseBatchRequest({ operation: "upload", objects: full })?.objects).toHaveLength(100);
+    const tooMany = Array.from({ length: 101 }, () => ({ oid, size: 1 }));
     expect(parseBatchRequest({ operation: "upload", objects: tooMany })).toBeNull();
+  });
+});
+
+describe("batch body size", () => {
+  test("isBatchBodyTooLarge checks the declared length", () => {
+    expect(isBatchBodyTooLarge(null)).toBe(false);
+    expect(isBatchBodyTooLarge("10000")).toBe(false);
+    expect(isBatchBodyTooLarge(String(MAX_BATCH_BODY_BYTES))).toBe(false);
+    expect(isBatchBodyTooLarge(String(MAX_BATCH_BODY_BYTES + 1))).toBe(true);
+  });
+
+  test("a full batch of 100 objects fits well under the limit", () => {
+    const objects = Array.from({ length: 100 }, () => ({ oid, size: Number.MAX_SAFE_INTEGER }));
+    const body = JSON.stringify({
+      operation: "upload",
+      transfers: ["basic"],
+      ref: { name: "refs/heads/" + "x".repeat(200) },
+      objects,
+      hash_algo: "sha256",
+    });
+    expect(body.length * 3).toBeLessThan(MAX_BATCH_BODY_BYTES);
+  });
+
+  test("handleBatch answers 413 before reading the body or calling anything", async () => {
+    const request = new Request("http://h/git/test/cheese.git/info/lfs/objects/batch", {
+      method: "POST",
+      headers: { "content-length": String(MAX_BATCH_BODY_BYTES + 1) },
+      body: "{}",
+    });
+    const settings = {
+      accountId: "0123456789abcdef0123456789abcdef",
+      r2: {} as never,
+    };
+    const response = await handleBatch(request, settings);
+    expect(response.status).toBe(413);
+    expect(request.bodyUsed).toBe(false);
   });
 });
 

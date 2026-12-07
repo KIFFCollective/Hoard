@@ -19,6 +19,10 @@ before deploys and new resources. Finished work is recorded in the roadmaps,
   integration run passed 64 of 64 against production. M6 (`gc_last_report` and the
   saved GC report) is built and not deployed; deploy it with the go-ahead (no new
   secrets). M7 (read-only metadata tools for repo-token holders) is next.
+- **[Agent] Deploy security review batch C** with the go-ahead (no new secrets or
+  resources): LFS batch cap of 100 and a 64 KiB body limit, `service`-only proxy logs,
+  `redirect: "manual"` upstream (DECISIONS, 2026-12-06). Batches A (short-grace GC flag)
+  and B (GC sandbox hardening) are still open and need the maintainer.
 - **[Agent] Check the MCP setup for Cursor, VS Code and Codex** when a machine with them
   is available, and add each one's config to the README ("Agents (MCP)"). Only Claude
   Code was checked (FINDINGS M5).

@@ -67,6 +67,15 @@ export function expiredTokenResponse(): Response {
   });
 }
 
+// The only query parameter git sends is `service`, on info/refs. Logging just that keeps
+// anything else a client puts in the query string out of the logs. A value other than
+// the two Git services is logged as "other", so the log never copies caller text.
+export function serviceForLog(url: URL): string | null {
+  const service = url.searchParams.get("service");
+  if (service === null) return null;
+  return service === "git-upload-pack" || service === "git-receive-pack" ? service : "other";
+}
+
 // Forwards one Git request to Artifacts and returns its response as it came.
 export async function proxyGitRequest(request: Request, accountId: string): Promise<Response> {
   const url = new URL(request.url);
@@ -85,7 +94,7 @@ export async function proxyGitRequest(request: Request, accountId: string): Prom
         at: "git-proxy",
         method: request.method,
         path: url.pathname,
-        query: url.search,
+        service: serviceForLog(url),
         auth: await describeAuthorization(authorization),
         status: 401,
         reason: "expired token label",
@@ -99,6 +108,11 @@ export async function proxyGitRequest(request: Request, accountId: string): Prom
     method: request.method,
     headers: forwardedRequestHeaders(request.headers),
     body: hasBody ? request.body : null,
+    // Pass any redirect back to git instead of following it here. Following it would
+    // send the caller's Authorization header to wherever the Location points, and
+    // hoard is a passthrough. Artifacts answered no 3xx in testing (FINDINGS, security
+    // batch C), so this changes nothing today.
+    redirect: "manual",
   });
 
   // Evidence for docs/FINDINGS.md. Never log the credential itself.
@@ -107,7 +121,7 @@ export async function proxyGitRequest(request: Request, accountId: string): Prom
       at: "git-proxy",
       method: request.method,
       path: url.pathname,
-      query: url.search,
+      service: serviceForLog(url),
       auth: await describeAuthorization(request.headers.get("authorization")),
       requestContentEncoding: request.headers.get("content-encoding"),
       requestTransferEncoding: request.headers.get("transfer-encoding"),

@@ -1,9 +1,16 @@
-import { describe, expect, test } from "vite-plus/test";
+import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import {
   forwardedRequestHeaders,
   parseGitPath,
+  proxyGitRequest,
+  serviceForLog,
   upstreamUrl,
 } from "../server/services/git-proxy.ts";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe("parseGitPath", () => {
   test("accepts the three smart HTTP endpoints", () => {
@@ -53,5 +60,54 @@ describe("forwardedRequestHeaders", () => {
       }),
     );
     expect([...result.keys()].sort()).toEqual(["authorization", "content-type", "git-protocol"]);
+  });
+});
+
+describe("serviceForLog", () => {
+  test("keeps the two Git services", () => {
+    expect(serviceForLog(new URL("http://h/x?service=git-upload-pack"))).toBe("git-upload-pack");
+    expect(serviceForLog(new URL("http://h/x?service=git-receive-pack"))).toBe("git-receive-pack");
+  });
+
+  test("never copies other query text", () => {
+    expect(serviceForLog(new URL("http://h/x"))).toBeNull();
+    expect(serviceForLog(new URL("http://h/x?service=secret-value"))).toBe("other");
+    expect(serviceForLog(new URL("http://h/x?token=secret-value"))).toBeNull();
+  });
+});
+
+describe("proxyGitRequest", () => {
+  const accountId = "0123456789abcdef0123456789abcdef";
+  const refsUrl = "http://localhost:5199/git/test/cheese.git/info/refs?service=git-upload-pack";
+
+  test("passes a redirect back unchanged instead of following it", async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(null, { status: 302, headers: { location: "https://elsewhere.test/" } }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+
+    const response = await proxyGitRequest(new Request(refsUrl), accountId);
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const init = (fetchMock.mock.calls[0] as unknown[])[1] as RequestInit;
+    expect(init.redirect).toBe("manual");
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("https://elsewhere.test/");
+  });
+
+  test("logs the service but not the rest of the query string", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("advert", { status: 200 })),
+    );
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    await proxyGitRequest(new Request(`${refsUrl}&token=secret-value`), accountId);
+
+    const line = JSON.parse(String(log.mock.calls[0]?.[0]));
+    expect(line.service).toBe("git-upload-pack");
+    expect(JSON.stringify(line)).not.toContain("secret-value");
   });
 });

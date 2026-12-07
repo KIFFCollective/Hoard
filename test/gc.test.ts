@@ -10,6 +10,7 @@ import {
   restoreObjects,
   selectCandidates,
   sweepRepo,
+  compareByOid,
   type GcSettings,
 } from "../server/services/gc.ts";
 import { GRACE_MS, REFRESH_AGE_MS, trashKey, TRASH_PREFIX } from "../server/services/gc-policy.ts";
@@ -406,5 +407,13 @@ describe("GC routes", () => {
       objects: [{ oid: oid(1), size: 42, last_modified: "2026-12-03T12:00:00.000Z" }],
       more: false,
     });
+  });
+});
+
+describe("compareByOid", () => {
+  test("orders by OID and returns 0 for equal OIDs", () => {
+    expect(compareByOid({ oid: "a" }, { oid: "b" })).toBe(-1);
+    expect(compareByOid({ oid: "b" }, { oid: "a" })).toBe(1);
+    expect(compareByOid({ oid: "a" }, { oid: "a" })).toBe(0);
   });
 });
