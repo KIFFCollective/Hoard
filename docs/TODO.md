@@ -15,9 +15,9 @@ before deploys and new resources. Finished work is recorded in the roadmaps,
   `test/test`, FINDINGS B9). The first scheduled run is Sunday 2026-12-13 03:00 UTC,
   and its `gc-candidate` and `gc-repo` lines are in `void project logs`. To sweep, set
   `GC_MODE=sweep` (in Infisical `prod:/hoard`, then `pnpm run deploy`).
-- **[Operator] Decide the GC scaling design** (`docs/roadmap/gc-scale.md`, section 9):
-  B9 marks about 10 repos a week; the plan is a weekly planner that starts one Workflow
-  per due repo, each in a fresh sandbox. Build steps (section 8) wait for the answers.
+- **[Agent] GC at scale: run the R9 spike** (`docs/roadmap/gc-scale.md`, section 8, step 2).
+  Design approved 2026-12-06 (option C, D1 state, concurrency 10). Build steps wait for
+  the spike's findings on V1 to V5.
 - **[Agent] MCP plan:** M1 to M6 are done and deployed (`docs/roadmap/mcp.md`); the M5
   integration run passed 64 of 64 against production. M7 (repo tools on
   `/mcp/<namespace>/<repo>` for repo-token holders) is built and checked locally, not
