@@ -488,6 +488,9 @@ Other races:
    `isDue`, `planRun`, the 1 hour mark-age check, `revisit_at`, the REST-list discovery,
    and a fresh sandbox per repo inside today's loop. Behaviour: same weekly cron, but it
    now spends its 10 minutes on due repos first. Unit tests with fakes. Ships value alone.
+   Built 2026-12-07, not deployed (DECISIONS, 2026-12-07). Left for later steps: the ref
+   advertisement hash (`refs_hash`), and recording marks in report mode (not done on
+   purpose: `last_marked_at` is the last mark that fed a sweep).
 4. **Upload marker in the LFS batch route.** `upload_due_at`, never failing the batch.
    Unit tests for "first upload sets it, later ones do not move it, a D1 error is ignored".
 5. **Workflow fan-out.** `workflows/gc-repo.ts`, the planner calling `createBatch`, the
