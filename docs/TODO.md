@@ -18,18 +18,17 @@ before deploys and new resources. Finished work is recorded in the roadmaps,
 - **[Agent] GC at scale: run the R9 spike** (`docs/roadmap/gc-scale.md`, section 8, step 2).
   Design approved 2026-12-06 (option C, D1 state, concurrency 10). Build steps wait for
   the spike's findings on V1 to V5.
-- **[Agent] MCP plan:** M1 to M6 are done and deployed (`docs/roadmap/mcp.md`); the M5
+- **[Agent] MCP plan:** M1 to M7 are done and deployed (`docs/roadmap/mcp.md`); the M5
   integration run passed 64 of 64 against production. M7 (repo tools on
-  `/mcp/<namespace>/<repo>` for repo-token holders) is built and checked locally, not
-  deployed; deploy it with the go-ahead (no new secrets), then run the repo tools once
-  against production with a short read token and revoke it.
-- **[Agent] Deploy security review batch C** with the go-ahead (no new secrets or
-  resources): LFS batch cap of 100 and a 64 KiB body limit, `service`-only proxy logs,
-  `redirect: "manual"` upstream (DECISIONS, 2026-12-06).
-- **[Agent] Deploy security review batch A** with the go-ahead (no new secrets or
-  resources): the GC grace is never below one day on the Worker, and an empty mark is
-  never swept (DECISIONS, 2026-12-06). Batch B (GC sandbox hardening) is still open and
-  needs Docker and the maintainer.
+  `/mcp/<namespace>/<repo>` for repo-token holders) is built and deployed (2026-12-07);
+  smoke-tested with `repo_info`, `token_expiry`, `lfs_usage`, and token revocation.
+- **[Agent] Security review batch C** is deployed (2026-12-07): LFS batch cap of 100 and
+  a 64 KiB body limit, `service`-only proxy logs, `redirect: "manual"` upstream
+  (DECISIONS, 2026-12-06).
+- **[Agent] Security review batch A** is deployed (2026-12-07): the GC grace is never
+  below one day on the Worker, and an empty mark is never swept (DECISIONS,
+  2026-12-06). Batch B (GC sandbox hardening) is still open and needs Docker and the
+  maintainer.
 - **[Agent] Check the MCP setup for Cursor, VS Code and Codex** when a machine with them
   is available, and add each one's config to the README ("Agents (MCP)"). Only Claude
   Code was checked (FINDINGS M5).
