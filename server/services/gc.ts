@@ -199,6 +199,14 @@ async function moveToTrash(
   return true;
 }
 
+// Orders candidates by OID, so a report lists them the same way every time. Returns 0
+// for equal OIDs, as Array.prototype.sort expects of a comparator.
+export function compareByOid(a: { oid: string }, b: { oid: string }): number {
+  if (a.oid < b.oid) return -1;
+  if (a.oid > b.oid) return 1;
+  return 0;
+}
+
 // Reports (mode "report", the default everywhere) or moves (mode "sweep") the garbage of
 // one repo. `referenced` is the set of oids the repo's refs still reach.
 export async function sweepRepo(
@@ -213,7 +221,7 @@ export async function sweepRepo(
   const prefix = repoPrefix(namespace, repo);
   const entries = await listAllEntries(r2, prefix);
   const selection = selectCandidates(entries, prefix, referenced, options.graceMs, startedAt);
-  selection.candidates.sort((a, b) => (a.oid < b.oid ? -1 : 1));
+  selection.candidates.sort(compareByOid);
 
   const report: SweepReport = {
     namespace,

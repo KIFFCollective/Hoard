@@ -20,8 +20,15 @@ import { hasExpiredLabel } from "./token-expiry.ts";
 
 const LFS_CONTENT_TYPE = "application/vnd.git-lfs+json";
 
-// git-lfs sends at most 100 objects per batch by default; this caps abuse.
-const MAX_OBJECTS_PER_BATCH = 1000;
+// git-lfs sends at most 100 objects per batch (its `lfs.transfer.batchSize` default), so
+// a larger batch is refused. Each object costs one R2 HEAD, so this bounds the work one
+// call can cause.
+export const MAX_OBJECTS_PER_BATCH = 100;
+
+// A batch body of 100 objects is about 10 KB (64 characters of OID, a size and some
+// JSON for each). This limit leaves plenty of room for the optional fields and is checked
+// before the body is parsed, because parsing happens before the access check.
+export const MAX_BATCH_BODY_BYTES = 64 * 1024;
 
 export interface LfsSettings {
   accountId: string;
@@ -188,11 +195,23 @@ function storeFor(settings: LfsSettings, location: RepoLocation): ObjectStore {
   };
 }
 
+// Reads the declared Content-Length of a batch request. A body sent without one (chunked)
+// is not checked here; Workers' own request size and CPU limits bound it. Reading the
+// body with a running byte count would close that gap but adds a streaming parser for
+// little gain, since git-lfs always sends a Content-Length.
+export function isBatchBodyTooLarge(contentLength: string | null): boolean {
+  if (contentLength === null) return false;
+  return Number(contentLength) > MAX_BATCH_BODY_BYTES;
+}
+
 // POST /git/<namespace>/<repo>.git/info/lfs/objects/batch
 export async function handleBatch(request: Request, settings: LfsSettings): Promise<Response> {
   const url = new URL(request.url);
   const location = parseLfsPath(url.pathname, "objects/batch");
   if (location === null) return lfsJson({ message: "Not found" }, 404);
+  if (isBatchBodyTooLarge(request.headers.get("content-length"))) {
+    return lfsJson({ message: `Batch request over ${MAX_BATCH_BODY_BYTES} bytes` }, 413);
+  }
 
   let body: unknown = null;
   try {

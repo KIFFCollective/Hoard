@@ -2396,3 +2396,50 @@ After PR #15 merged, with the M5 go-ahead: `pnpm run deploy` from `main` at `e1a
 (the `responseMode` change only). Smoke check 16 of 16. A 75 second live tail during a
 second smoke run showed 9 `mcp` and `mcp-tool` lines and no `responseMode` warning, which
 every request had logged before.
+
+## Security review batch C (2026-12-06)
+
+The verified security review (2026-12-06, finding C-3) asked whether the git proxy's
+upstream `fetch` should stop following redirects, and to test Artifacts first.
+
+### Does Artifacts answer with redirects?
+
+Probed `https://<account>.artifacts.cloudflare.net` directly with curl, without following
+redirects, using a fresh 10 minute read token for `test/test` (minted with
+`wrangler artifacts repos issue-token`, never printed):
+
+| Request                                               | Status                     |
+| ----------------------------------------------------- | -------------------------- |
+| `GET info/refs?service=git-upload-pack`, valid token  | 200                        |
+| same, no token                                        | 401                        |
+| same, unknown token                                   | 403                        |
+| `GET info/refs` without `service`, or `service=bogus` | 403                        |
+| repo that does not exist                              | 403                        |
+| namespace that does not exist, no token               | 401                        |
+| `GET git-upload-pack`                                 | 405                        |
+| `POST git-upload-pack`, empty body                    | 500                        |
+| `POST git-receive-pack`, no token                     | 401                        |
+| `/git/test//test.git/info/refs` (double slash)        | 404                        |
+| `info/refs/` (trailing slash)                         | 404                        |
+| plain `http://` instead of `https://`                 | 401 (no redirect to https) |
+
+No request got a 3xx. So `redirect: "manual"` on the proxy's upstream fetch changes
+nothing today. It only matters if Artifacts ever starts redirecting: hoard then hands the
+3xx to git instead of following it with the caller's `Authorization` header.
+
+### Live check against `vp dev`
+
+With all batch C changes in place, through `http://localhost:5199` and a fresh read
+token: `git ls-remote` listed 2 refs, a clone of `test/test` succeeded, and
+`git lfs pull -I r4-small-1794037315.bin` downloaded and smudged the file (batch and R2
+GET both 200). A read token on `git-receive-pack` got 403 from Artifacts, as before. A
+batch of 101 objects got 422 and a 70,000 byte batch body got 413, both without a token,
+so before any Artifacts call.
+
+The first LFS pull attempt failed with R2 `400` because the test passed the token with an
+unscoped `http.extraHeader`, which git-lfs also sends to R2. That is the known trap in the
+README ("Passing the token as a header instead"), not a hoard bug. A URL-scoped header
+fixed it.
+
+The `vp dev` console output did not reach the background task's output file, so the new
+`service` log field was checked by unit test only (`test/git-proxy.test.ts`).
