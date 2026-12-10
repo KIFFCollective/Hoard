@@ -24,7 +24,7 @@
   "devDependencies": {
     "typescript": "^7.0.2",
     "vite-plus": "^1.9.0",
-    "void": "1.13.0"
+    "void": "^1.14.0"
   },
   "packageManager": "pnpm@12.26.0",
   "secrets": {
