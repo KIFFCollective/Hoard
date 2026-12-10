@@ -45,7 +45,8 @@ pnpm run secrets gen APP_SESSION_SECRET      # 32 bytes; pass a second number fo
 ```
 
 It is stored in Infisical (that is the backup) and kept if it already exists, so an
-encryption key is never replaced by accident. `gen` refuses a name the Worker already
+encryption key is never replaced by accident. For an ES256 private key (a JWK, for
+example an OAuth client key) use `pnpm run secrets gen-jwk NAME`. `gen` refuses a name the Worker already
 has: go to step 7 then. Otherwise go to step 6.
 
 ## 4. Token shared with another KIFF app

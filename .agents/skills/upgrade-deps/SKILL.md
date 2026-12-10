@@ -5,8 +5,10 @@ description: Move every dependency to its latest release that works, following t
 
 # Upgrade dependencies
 
-The stack's rule: stay on the newest release that works, with caret ranges. Hold a
-package back only when a new release breaks the project. Background:
+The stack's rule: stay on the newest release that works, with caret ranges plus the
+lockfile. Pin an exact version only for a hold recorded in `docs/DECISIONS.md`: a new
+release breaks the project, or (Executor apps) `apps` must match the version the
+Executor host runs. Background:
 `docs/TECH_STACK.md` section 3 (version policy) and section 7 (upgrade policy).
 
 1. Start from a clean git tree.
@@ -14,7 +16,7 @@ package back only when a new release breaks the project. Background:
    major or minor version, and of Void, Vite+ and Better Auth on every release. Look
    for "breaking", "action required" and removed options.
 3. `pnpm update --latest` (`-r` in a multi-package repo).
-4. Run `pnpm run check`, `pnpm test`, `pnpm run build`. If `vp check` reports new
+4. Run `pnpm run check`, `pnpm run build`. If `vp check` reports new
    errors after a Vite+ upgrade, try `pnpm exec vp check --fix --continue-on-error`
    first (TECH_STACK trap 9.34).
 5. If something breaks and the fix is not quick, hold only that package: give it an

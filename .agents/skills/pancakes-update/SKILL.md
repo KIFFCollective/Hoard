@@ -21,7 +21,7 @@ three-way merge, so local edits are kept.
    ours, the second template label is the new template). Binary files get a
    `.pancakes-new` copy instead.
 6. Install anything it lists as missing template dependencies.
-7. `pnpm install`, `pnpm run check`, `pnpm test`, `pnpm run build`.
+7. `pnpm install`, `pnpm run check`, `pnpm run build`.
 8. Review `git diff`, then commit with a message naming the new template ref from
    `.pancakes.json`.
 

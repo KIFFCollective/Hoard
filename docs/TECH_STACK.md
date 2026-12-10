@@ -50,10 +50,10 @@ read on 2026-12-02 (Void 1.5 to 1.12, Vite+ 1.5 to 1.8, hono, Better Auth 1.7.19
 | Node.js         | Node 26 LTS (or 24 LTS) locally and in CI                    | `26.12.0`      | Void 1.12 needs `^24.22.0 \|\| >=26.12.0`. Node 25 is refused (trap 9.5)                                                                                                                                                               |
 | App framework   | Void, native app mode (not framework mode)                   | `1.12.2`       | https://void.cloud/guide/ . Version-matched docs in `node_modules/void/docs/`                                                                                                                                                          |
 | Package manager | pnpm, for every project                                      | `12.16.1`      | See section 5                                                                                                                                                                                                                          |
-| Toolchain       | Vite+ (`vite-plus`, `vp` CLI): Vite, Vitest, Oxlint, Oxfmt   | `1.8.0`        | `vite` is overridden in `pnpm-workspace.yaml` to `npm:@voidzero-dev/vite-plus-core@^8.3.8001`                                                                                                                                          |
+| Toolchain       | Vite+ (`vite-plus`, `vp` CLI): Vite, Vitest, Oxlint, Oxfmt   | `1.8.0`        | `vite` is overridden in `pnpm-workspace.yaml` to `npm:@voidzero-dev/vite-plus-core@^8.4.0`                                                                                                                                          |
 | Language        | TypeScript 7, strict                                         | `7.0.2`        | Type-checked by `vp check` (`.ts` files only, see 9.4)                                                                                                                                                                                 |
 | UI              | Svelte 5 through Void pages (`@void/svelte`, `voidSvelte()`) | `5.57.2`       | `@void/svelte` matches the Void version. Server-rendered loaders and actions first. No React, no UI kits, no client state libraries                                                                                                    |
-| Server routes   | Void `routes/` (Hono underneath)                             | hono `4.13.19` | Do not add hono as a direct dependency (trap 9.33). Void 1.12.2 holds hono at `>=4.13.19 <4.13.20`, so the 4.13.20 to 4.13.23 hardening and security releases wait for a Void release (see 9.33). Handlers may return a raw `Response` |
+| Server routes   | Void `routes/` (Hono underneath)                             | hono `4.13.19` | Do not add hono as a direct dependency (trap 9.33). Void 1.12.2 holds hono at `>=4.13.19 <4.13.20`, and Void 1.13.0 and later accept `^4.13.19` (see 9.33). Handlers may return a raw `Response` |
 | Validation      | `zod`                                                        | `4.6.7`        | Env, forms, and tool inputs                                                                                                                                                                                                            |
 | Database        | D1 + Drizzle via `void/db`                                   | via Void       | Migrations from `void db generate`, committed                                                                                                                                                                                          |
 | IDs             | UUID v7                                                      | n/a            | Workers only has `crypto.randomUUID()` (v4). Ask before adding a package                                                                                                                                                               |
@@ -71,10 +71,14 @@ target: start a new project on the latest releases, not on these.
   Do not use `save-exact` or exact versions. `pnpm-lock.yaml` records what is installed.
 - Move forward often with `pnpm update --latest` (section 5), then run the upgrade
   checks in section 7.
-- Hold a package back only when a newer release breaks the project. Then give only that
-  package an exact version or a narrow range, record why in `docs/DECISIONS.md`, and add
-  an **[Agent]** TODO to lift the hold. Current holds: TypeScript 6 for svelte-check
-  (trap 9.4, not adopted) and Void's own hono range (trap 9.33).
+- An exact version is only for a hold: a newer release breaks the project. Then pin only
+  that package, record why in `docs/DECISIONS.md`, and add an **[Agent]** TODO to lift
+  the hold. A pin with no DECISIONS entry is a mistake; turn it back into a caret range.
+- Executor apps are the standing hold: pin `apps` to the exact version the Executor host
+  runs (`executor apps framework --host <host>`), not the newest on npm, and change it
+  only when the host moves. Record it in `docs/DECISIONS.md` like any other hold.
+- Do not set `save-exact` in `.npmrc`. `packageManager` is the one field that must be
+  exact (section 5).
 - When a project verifies newer versions than this file lists, update this file.
 
 All of the above are MIT or Apache-2.0, so they are compatible with AGPL-3.0 projects.
@@ -146,7 +150,7 @@ works until they are upgraded.
   app needs it too, without a `packages` list:
   ```yaml
   overrides:
-    vite: npm:@voidzero-dev/vite-plus-core@^8.3.8001
+    vite: npm:@voidzero-dev/vite-plus-core@^8.4.0
     # drizzle-kit (through Void) pulls an old esbuild via @esbuild-kit (trap 9.28)
     "@esbuild-kit/core-utils>esbuild": ^0.28.2
   allowBuilds: # see trap 9.15
@@ -170,7 +174,7 @@ works until they are upgraded.
   "dev": "vp dev",
   "build": "vp build",
   "preview": "vp preview",
-  "check": "vp check",
+  "check": "vp check && vp test run --reporter=dot",
   "fix": "vp check --fix",
   "test": "vp test run",
   "db:generate": "void db generate",
@@ -485,6 +489,7 @@ with the machine identity and never prints a value:
 pnpm run secrets status            # each name: in Infisical? on the Worker? in env.ts? what push does
 pnpm run secrets list              # names stored in Infisical prod:/<app>
 pnpm run secrets gen NAME [BYTES]  # random key, 32 bytes by default; keeps an existing one
+pnpm run secrets gen-jwk NAME      # ES256 private JWK with a kid; keeps an existing one
 pnpm run secrets link NAME         # prod:/<app>/NAME = reference to prod:/shared/NAME
 pnpm run secrets adopt NAME...     # allow push to replace a Worker value set by hand
 pnpm run secrets push              # Infisical prod:/<app> -> Worker secrets
@@ -808,7 +813,7 @@ PARTNER_APP_TOKEN=infisical(shared, PARTNER_APP_TOKEN)
 23. **Check CI changes from a fresh clone.** Ignored folders such as `.void/` hide
     problems that only show up on a clean checkout (Bouncer `docs/ISSUES.md`). Before
     pushing a change to install or build, clone the repo to a temporary folder and run
-    `pnpm install --frozen-lockfile`, `pnpm check`, `pnpm test` and `pnpm build`. Void
+    `pnpm install --frozen-lockfile`, `pnpm check` and `pnpm build`. Void
     1.6.1 fixed `void prepare` on fresh clones, so CI no longer needs a placeholder
     `.void/tsconfig.json`.
 24. **Do not `source` a `.env` file in bash.** Void's dotenv reader takes values
@@ -871,6 +876,8 @@ PARTNER_APP_TOKEN=infisical(shared, PARTNER_APP_TOKEN)
     unless code imports it: a caret range then installs a second, newer copy beside
     Void's (seen on 2026-12-02: 4.13.23 next to 4.13.19). If code must import it, use
     the same range as Void and record it as a hold.
+    Void 1.13.0 widened its range to `^4.13.19`, so from 1.13 a fresh lockfile gets the
+    current 4.13 hono and the hold above is lifted (Hoard, 2026-12-03).
 34. **Vite+ 1.7.0 and later can report new errors.** Type checks moved from
     `oxlint-tsgolint` to tsrs (TypeScript `7.1.0-beta`), and 1.8.0 reports global and
     declaration diagnostics. After a Vite+ upgrade run
@@ -900,3 +907,14 @@ PARTNER_APP_TOKEN=infisical(shared, PARTNER_APP_TOKEN)
     discards every write made after the restore point. A Worker rollback does not undo a migration.
     Review and commit each migration before deploying, and keep the printed command
     with the deploy notes (Void 1.12.2, Postarella 2026-12-03).
+39. **Void 1.13.1 stops `vp dev` when a required `env.ts` value comes from `.env` or the
+    shell** ("Worker var NAME conflicts with a Cloudflare binding of the same name").
+    `check`, tests and `build` still pass (Hoard, 2026-12-05). The Void 1.14.0 release
+    notes list the fix, so use 1.14.0 or later, and start `vp dev` once after a Void
+    upgrade.
+40. **pnpm holds back very new releases, and `pnpm add pkg@<range>` skips that
+    silently.** On the day of a release, `pnpm update --latest` can offer only the
+    previous version (pnpm 12.26.0's default minimum release age). `pnpm add` with a
+    version installs it anyway and writes `minimumReleaseAgeExclude` entries into
+    `pnpm-workspace.yaml` without a message. Check that file after such an add (Hoard,
+    2026-12-03).

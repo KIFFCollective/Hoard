@@ -46,9 +46,10 @@ honoring the GO conditions in `docs/FINDINGS.md` (G1, section 5).
 - If a task seems to need a new dependency, a clever optimization, or a design change,
   stop and ask.
 - Use the latest release of every dependency that works with hoard, with caret ranges
-  and through `pnpm update --latest`, which respects pnpm's minimum release age. Never
-  pin a version or exclude one from the release age without a reason recorded in
-  `docs/DECISIONS.md` and an [Agent] TODO to lift it (TECH_STACK section 3).
+  plus the committed lockfile, and upgrade through `pnpm update --latest`, which
+  respects pnpm's minimum release age. Pin an exact version only for a hold recorded in
+  `docs/DECISIONS.md`, with an [Agent] TODO to lift it (TECH_STACK section 3, version
+  policy). Never exclude a package from the release age without the same record.
 - Ask before creating any paid or persistent Cloudflare resource and before any deploy.
   Prefix throwaway resources `lfsx-test-` and list them in `docs/FINDINGS.md`.
 
