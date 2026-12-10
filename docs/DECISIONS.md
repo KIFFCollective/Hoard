@@ -644,3 +644,4 @@ Entries by period, for finding things quickly:
   - Not in step 3: the ref advertisement hash (`refs_hash` stays null until the Workflow
     step computes it), so a push that drops refs is caught by the 30 day pass or by time
     left over in the run, not at once. The upload marker is step 4.
+- 2026-12-10: Void 1.13.0 hold lifted at 1.14.0.
