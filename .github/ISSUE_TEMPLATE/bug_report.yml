@@ -1,0 +1,33 @@
+name: Bug report
+description: Something does not work as the README says.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Security problems go through the Security tab instead (see SECURITY.md). Remove
+        tokens, passwords, signed URLs (the `?expires=` part) and email addresses from
+        anything you paste.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options: [Git, Git LFS, Admin routes, Garbage collection, MCP, Not sure]
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: The output of `git rev-parse --short HEAD`, or the release tag.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error text or logs
+      render: text

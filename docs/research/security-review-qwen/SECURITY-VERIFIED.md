@@ -117,7 +117,7 @@ confirmed findings do not touch MCP code.
   for the maintainer.
 - Add a TODO/README step to rebuild the image when git or git-lfs gets a security
   release.
-- Needs Docker (ask Richard to start the engine) and a deploy (maintainer go-ahead).
+- Needs Docker (ask the maintainer to start the engine) and a deploy (maintainer go-ahead).
 
 ### Batch C: small proxy and LFS tidy-ups (low/info; 2-1, 1-5, C-3, C-4, 4a-5)
 
