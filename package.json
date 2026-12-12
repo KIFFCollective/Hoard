@@ -3,7 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "description": "A Cloudflare Worker proxy in front of Cloudflare Artifacts that sends Git traffic to Artifacts and Git LFS traffic to R2.",
+  "bugs": {
+    "url": "https://github.com/KIFFCollective/Hoard/issues"
+  },
   "license": "AGPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/KIFFCollective/Hoard.git"
+  },
   "type": "module",
   "scripts": {
     "dev": "vp dev",

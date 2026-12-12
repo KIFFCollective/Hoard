@@ -45,7 +45,7 @@ Both go into `docs/DECISIONS.md` when step M2 starts.
 
 ### 2.1 What postarella already learned, and what hoard reuses
 
-Postarella (`X:/X/KIFF/postarella`) runs a remote MCP server on Void and Cloudflare
+Postarella (KIFFCollective/Postarella) runs a remote MCP server on Void and Cloudflare
 today and has been connected from Claude Code. Read 2026-12-06 at commit `1ff5102`:
 `routes/mcp.ts`, `server/mcp-server.ts`, `docs/DECISIONS.md`, `docs/STACK_NOTES.md`,
 `docs/TODO.md`, `scripts/smoke-mcp-oauth.ts`.
