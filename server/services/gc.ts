@@ -326,6 +326,40 @@ export async function restoreObjects(
   return { restored, missing };
 }
 
+// --- detecting pushes ----------------------------------------------------------------
+
+// How a protocol v0 upload-pack advertisement starts.
+const ADVERTISEMENT_START = "001e# service=git-upload-pack\n";
+
+// A pkt-line that names a ref: 4 hex digits of length, an object id, then "refs/...".
+const REF_LINE = /[0-9a-f]{4}[0-9a-f]{40} refs\//;
+
+// The SHA-256 of a repo's ref advertisement, which changes with every push, deleted branch
+// and force push (FINDINGS R9: Artifacts never sets last_push_at). The request is not an
+// Artifacts event, so it is free. No Git-Protocol header, so the answer lists the refs.
+// Throws on anything that is not a whole advertisement listing at least one ref. A reply
+// that does not change with a push, such as an error page or a protocol v2 capability list
+// (same envelope, no refs), would hash to a constant and look "unchanged" after every
+// push. An empty repo lists no refs either, so it is marked rather than skipped.
+export async function refsHash(remoteUrl: string, readToken: string): Promise<string> {
+  const response = await fetch(`${remoteUrl}/info/refs?service=git-upload-pack`, {
+    headers: { authorization: `Bearer ${readToken}` },
+    redirect: "manual",
+  });
+  if (response.status !== 200) {
+    await response.body?.cancel();
+    throw new Error(`the ref advertisement answered ${response.status}`);
+  }
+  // The raw bytes: the advertisement holds NUL bytes.
+  const bytes = await response.arrayBuffer();
+  const text = new TextDecoder().decode(bytes);
+  if (!text.startsWith(ADVERTISEMENT_START) || !text.endsWith("0000") || !REF_LINE.test(text)) {
+    throw new Error("the answer is not a complete ref advertisement that lists refs");
+  }
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 // --- finding repos -------------------------------------------------------------------
 
 export interface RepoPrefix {

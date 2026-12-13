@@ -373,32 +373,43 @@ describe("tools", () => {
 });
 
 describe("gc_last_report", () => {
-  test("returns only the asked namespace's lines from the saved report", async () => {
+  const plan = {
+    run: "2026-12-13",
+    started_at: "2026-12-13T03:00:00.000Z",
+    mode: "report",
+    planned: { team: 2, "secret-ns": 1, teamx: 1 },
+    unchecked: ["team/flaky", "secret-ns/x"],
+    failed_to_start: ["secret-ns/y"],
+  };
+
+  test("returns only the asked namespace's lines of the last run", async () => {
     const r2 = new FakeR2("lfs-bucket");
-    r2.bodies.set(
-      ".gc/last-run.json",
-      JSON.stringify({
-        started_at: "2026-12-13T03:00:00.000Z",
-        finished_at: "2026-12-13T03:04:00.000Z",
-        mode: "report",
-        repos: [
-          { repo: "team/cheese", result: "marked", candidates: 2 },
-          { repo: "secret-ns/hidden", result: "marked", candidates: 9 },
-          { repo: "teamx/other", result: "orphan" },
-        ],
-        unchecked: ["team/flaky", "secret-ns/x"],
-      }),
-    );
     r2.install();
+    const { putJson } = await import("../server/services/presign.ts");
+    const { LAST_REPORT_KEY, repoReportKey } = await import("../server/services/gc-report.ts");
+    const put = (key: string, value: unknown) => putJson(agentSettings().r2, key, value);
+    await put(LAST_REPORT_KEY, plan);
+    for (const [namespace, repo] of [
+      ["team", "cheese"],
+      ["secret-ns", "hidden"],
+      ["teamx", "other"],
+    ] as const) {
+      await put(repoReportKey(plan.run, namespace, repo), { repo: `${namespace}/${repo}` });
+    }
+    // An earlier run's line is not part of this one.
+    await put(repoReportKey("2026-12-06", "team", "old"), { repo: "team/old" });
     const result = await callTool("gc_last_report", { namespace: "team" });
     expect(result.isError).toBe(false);
     expect(JSON.parse(result.text)).toEqual({
       namespace: "team",
-      started_at: "2026-12-13T03:00:00.000Z",
-      finished_at: "2026-12-13T03:04:00.000Z",
+      run: "2026-12-13",
+      started_at: plan.started_at,
       mode: "report",
-      repos: [{ repo: "team/cheese", result: "marked", candidates: 2 }],
+      planned: 2,
+      repos: [{ repo: "team/cheese" }],
+      complete: true,
       unchecked: ["team/flaky"],
+      failed_to_start: [],
     });
     expect(result.text).not.toContain("secret-ns");
   });
@@ -416,33 +427,6 @@ describe("gc_last_report", () => {
     const result = await callTool("gc_last_report", { namespace: "other" });
     expect(result.isError).toBe(true);
     expect(r2.log).toEqual([]);
-  });
-
-  test("the GC run's saved report is what the tool reads", async () => {
-    const r2 = new FakeR2("lfs-bucket");
-    r2.install();
-    const { putJson } = await import("../server/services/presign.ts");
-    const { buildRunReport, LAST_REPORT_KEY } = await import("../server/services/gc-run.ts");
-    const at = new Date("2026-12-13T03:00:00.000Z");
-    await putJson(
-      agentSettings().r2,
-      LAST_REPORT_KEY,
-      buildRunReport(
-        {
-          mode: "sweep",
-          outcomes: [{ repo: "team/brie", result: "orphan" }],
-          unchecked: [],
-          running: [],
-        },
-        at,
-        at,
-      ),
-    );
-    const result = await callTool("gc_last_report", { namespace: "team" });
-    expect(JSON.parse(result.text)).toMatchObject({
-      mode: "sweep",
-      repos: [{ repo: "team/brie" }],
-    });
   });
 });
 

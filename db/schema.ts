@@ -21,7 +21,7 @@ export const gcRepoState = sqliteTable(
     revisitAt: text("revisit_at"),
     // The first unswept upload plus the grace (set by the LFS batch route, step 4).
     uploadDueAt: text("upload_due_at"),
-    // SHA-256 of the ref advertisement at the last mark (Workflow step 5).
+    // SHA-256 of the ref advertisement from before the last mark that fed a sweep.
     refsHash: text("refs_hash"),
     // Failed attempts in a row; reset by a success.
     failures: integer("failures").notNull().default(0),

@@ -6,7 +6,7 @@
 // on purpose. The upload marker runs against SQLite in test/gc-upload-marker.test.ts,
 // because keeping the earliest value is SQL's job.
 
-import { db, sql } from "void/db";
+import { and, db, eq, sql } from "void/db";
 import { gcRepoState } from "../../db/schema.ts";
 import type { GcRepoState, GcStateStore, RepoResult, WriteUploadDue } from "./gc-state.ts";
 
@@ -29,6 +29,14 @@ export function uploadDueWriter(database: typeof db): WriteUploadDue {
 export const d1GcStateStore: GcStateStore = {
   async loadAll(): Promise<GcRepoState[]> {
     return db.select().from(gcRepoState);
+  },
+
+  async load(namespace, repo) {
+    const rows = await db
+      .select()
+      .from(gcRepoState)
+      .where(and(eq(gcRepoState.namespace, namespace), eq(gcRepoState.repo, repo)));
+    return rows[0];
   },
 
   async markStarted(namespace, repo, at) {
@@ -63,15 +71,25 @@ export const d1GcStateStore: GcStateStore = {
     }
     const lastMarkedAt = outcome.markedAt.toISOString();
     const revisitAt = outcome.revisitAt?.toISOString() ?? null;
+    const refsHash = outcome.refsHash;
     await db
       .insert(gcRepoState)
-      .values({ namespace, repo, lastMarkedAt, lastResult: outcome.result, revisitAt, failures: 0 })
+      .values({
+        namespace,
+        repo,
+        lastMarkedAt,
+        lastResult: outcome.result,
+        revisitAt,
+        refsHash,
+        failures: 0,
+      })
       .onConflictDoUpdate({
         target,
         set: {
           lastMarkedAt,
           lastResult: outcome.result,
           revisitAt,
+          refsHash,
           failures: 0,
           // An upload marker that fell due before this mark is covered by it. A later one
           // (an upload during or after the mark) stays for the next run.

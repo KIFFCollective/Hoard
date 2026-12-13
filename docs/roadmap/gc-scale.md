@@ -295,6 +295,11 @@ one token operation (0.2 billed operations) per repo per week, about 8,700 opera
 month at 10,000 repos, about $1.30 after the free 10,000. The account API token is refused
 on the Git endpoint (401), so the token is needed.
 
+Built (step 5): a reply that lists no ref is treated as unknown, so the repo is marked and no
+hash is stored. A repo that is then marked mints a second token for the clone, so a marked
+repo costs two token operations a week, up to about $2.60 a month at 10,000 repos instead of
+$1.30.
+
 ## 5. Options compared
 
 All three use the same per-repo unit of work: mint a 10 minute read token, start a fresh
@@ -493,10 +498,11 @@ Other races:
    report mode (not done on purpose: `last_marked_at` is the last mark that fed a sweep).
 4. **Upload marker in the LFS batch route.** `upload_due_at`, never failing the batch.
    Unit tests for "first upload sets it, later ones do not move it, a D1 error is ignored".
-   Built 2026-12-12, not deployed (DECISIONS, 2026-12-12).
+   Built 2026-12-12 (DECISIONS, 2026-12-12); deployed, live check passed 2026-12-13.
 5. **Workflow fan-out.** `workflows/gc-repo.ts`, the planner calling `createBatch`, the
    concurrency limit, instance IDs, per-repo reports and the M6 tool change. Integration
    run against a throwaway Worker with three repos, in report mode. Needs a deploy.
+   Built 2026-12-12, not deployed and the integration run not done (DECISIONS, 2026-12-12).
 6. **Turn on and measure.** Deploy, read one report-mode run, compare container-hours with
    section 5, then the operator flips `GC_MODE` as B9 planned. Update the cost estimate.
 

@@ -15,12 +15,18 @@ before deploys and new resources. Finished work is recorded in the roadmaps,
   `test/test`, FINDINGS B9). The first scheduled run is Sunday 2026-12-13 03:00 UTC,
   and its `gc-candidate` and `gc-repo` lines are in `void project logs`. To sweep, set
   `GC_MODE=sweep` (in Infisical `prod:/hoard`, then `pnpm run deploy`).
-- **[Agent] Deploy GC at scale step 4** (the upload marker) with the go-ahead. No new
-  resource or migration: step 3, already deployed, created the D1 table. After it, push an
-  LFS file to a test repo and check that its `gc_repo_state` row has `upload_due_at`, and
-  that `void project logs` has no `gc-upload-marker failed` line.
-- **[Agent] GC at scale step 5** (Workflow fan-out, `docs/roadmap/gc-scale.md`, section 8)
-  is the next build step. It needs a deploy.
+- **[Agent] Deploy GC at scale step 5** (the Workflow fan-out) with the go-ahead. It adds a
+  Cloudflare Workflow (`hoard-gc-repo`), no new database or migration. The deploy token may
+  need Account Settings: Read (gc-scale.md, section 9). After it: check the Workflow's
+  concurrency limit is 10, and after the next scheduled run that `gc-plan` and `gc-repo`
+  log lines appear, instances ran in a sandbox (FINDINGS R9, V2) and `gc_last_report`
+  answers. Until that run, `gc_last_report` says there is no report yet (new format).
+- **[Agent] Integration run for step 5** (throwaway `lfsx-test-` Worker, three repos, report
+  mode), if the maintainer wants it before the production deploy. Not done: it needs a
+  deploy and new resources.
+- **[Operator] Consider an R2 lifecycle rule on `.gc/runs/`** (for example 90 days): each
+  run now leaves one small file per repo.
+- **[Agent] GC at scale step 6** (turn on and measure, `docs/roadmap/gc-scale.md`) follows.
 - **[Agent] MCP plan:** M1 to M7 are done and deployed (`docs/roadmap/mcp.md`); the M5
   integration run passed 64 of 64 against production. M7 (repo tools on
   `/mcp/<namespace>/<repo>` for repo-token holders) is built and deployed (2026-12-07);

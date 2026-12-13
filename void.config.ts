@@ -19,12 +19,23 @@ export default defineConfig({
     workers_dev: true,
     preview_urls: false,
     routes: [],
+    // The per-repo garbage collection Workflow (workflows/gc-repo.ts). The limit is the
+    // only cap on how many containers run at once (FINDINGS R9, V3), and a deploy without
+    // it removes it. Finished instances are kept for the account's default retention.
+    workflows: [
+      {
+        binding: "WORKFLOW_GC_REPO",
+        class_name: "GcRepoWorkflow",
+        name: "hoard-gc-repo",
+        concurrency: { limit: 10 },
+      },
+    ],
   },
 
   ...(isDevServer
     ? { inference: { scanDirs: ["routes", "middleware", "src"] } }
     : {
-        // The weekly garbage collection run (crons/gc.ts) starts this container to run git
+        // The garbage collection Workflow (workflows/gc-repo.ts) starts this container to run git
         // and git-lfs. The image is built from sandbox/Dockerfile and pushed once per change
         // with `wrangler containers push` (README, "Garbage collection"), so a normal
         // deploy builds nothing and needs no Docker. A registry reference must be pinned by

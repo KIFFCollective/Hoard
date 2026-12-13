@@ -459,23 +459,47 @@ How it works:
 
 ### The weekly run
 
-`crons/gc.ts` runs Sundays at 03:00 UTC. It finds the repos with LFS files in R2, checks
-them against Artifacts' repo list (a repo in R2 that the list does not have is an orphan;
-if the list fails, that namespace is skipped this week), and takes them one at a time:
-repos that are due first, then the others while its 10 minutes last. For each live repo it
-starts a fresh Cloudflare Sandbox (a container built from `sandbox/Dockerfile`, with git
-and git-lfs) for the mark step, destroyed when that repo is done, with a read token that
-lives 10 minutes and is passed in the environment only. The sweep refuses a reference list
-more than 1 hour old.
+`crons/gc.ts` runs Sundays at 03:00 UTC and only plans. It finds the repos with LFS files
+in R2, checks them against Artifacts' repo list (a repo in R2 that the list does not have
+is an orphan; if the list fails, that namespace is skipped this week), and starts one
+Cloudflare Workflow instance per repo (`workflows/gc-repo.ts`), due repos first, except
+repos another run started under an hour ago. At most 10 instances run at once
+(`void.config.ts`, `cloudflare.workflows`). One instance does this:
 
-A repo is due when it was never marked in sweep mode, when its last attempt failed, when
-an upload's grace has passed, when a young unreferenced file comes of
-age, after 30 days without a mark, and always when it is an orphan. That state is one row
-per repo in the `gc_repo_state` table of hoard's D1 database (`db/schema.ts`; `void deploy`
-creates the database and applies `db/migrations/`). A report-mode run does not record a
-mark, so in report mode every repo stays due. If D1 cannot be read, every repo counts as
-due; a failed write is logged and the run goes on. A repo another run started under an
-hour ago is skipped.
+```mermaid
+flowchart TD
+  start([Instance for one repo]) --> orphan{Orphan?}
+  orphan -- no --> check{Due by state,<br/>or ref hash changed?}
+  check -- no --> skip([Report unchanged,<br/>no container])
+  check -- yes --> mark[Mark in a fresh sandbox,<br/>then report or sweep]
+  orphan -- yes --> gone{Artifacts still<br/>answers 404?}
+  gone -- yes --> empty[Sweep with no references]
+  gone -- no --> mark
+  mark --> save([Save state and report])
+  empty --> save
+```
+
+A repo is due when it was never marked in sweep mode, when its last attempt failed or
+never finished, when an upload's grace has passed, when a young unreferenced file comes of
+age, or after 30 days without a mark. Otherwise the instance reads the repo's ref
+advertisement with a read token (a free request) and compares its hash with the one stored
+at the last sweep-fed mark. A push, a deleted branch or a force push changes it. The repo
+is skipped only when the hashes match. A failed read, or a reply that lists no refs, means
+a mark, and no hash is stored.
+
+The mark step runs in a fresh Cloudflare Sandbox (a container built from
+`sandbox/Dockerfile`, with git and git-lfs), destroyed afterwards, with a read token that
+lives 10 minutes and is passed in the environment only. Mark and sweep are one step,
+retried twice, 5 minutes apart. The sweep refuses a reference list more than 1 hour old.
+A repo whose mark step fails is never swept, and neither is a repo Artifacts still has
+whose mark step found no LFS references at all: that looks like a broken mark, so the
+instance ends as errored for an operator to check.
+
+State is one row per repo in the `gc_repo_state` table of hoard's D1 database
+(`db/schema.ts`; `void deploy` creates the database and applies `db/migrations/`). If D1
+cannot be read, the repo counts as due; a failed write is logged and the run goes on. A
+report-mode run records no mark and no ref hash, so in report mode every repo is marked
+every week.
 
 The LFS batch route sets the upload signal. When it hands out an upload URL it records the
 upload time plus 14 days for the repo, keeping the earliest value, so uploads whose push
@@ -483,25 +507,23 @@ never arrives are collected once their grace has passed. The write runs beside t
 response and can never fail an upload: an error is logged as `gc-upload-marker failed` and
 the 30 day pass covers the repo.
 
-A
-repo whose mark step fails is never swept, and neither is a repo Artifacts still has whose
-mark step found no LFS references at all: that looks like a broken mark, so the run
-records it as failed and leaves it for an operator to check. `GC_MODE` decides what the run does with the
-garbage: `report` (the default) writes one `gc-candidate` log line per file it would
-move, `sweep` moves them. To turn sweeping on, set `GC_MODE` to `sweep` (a Worker
-variable or secret: `pnpm exec void secret put GC_MODE`) and deploy, after reading a
-report in `void project logs`.
+`GC_MODE` decides what a run does with the garbage: `report` (the default) writes one
+`gc-candidate` log line per file it would move, `sweep` moves them. To turn sweeping on,
+set `GC_MODE` to `sweep` (a Worker variable or secret:
+`pnpm exec void secret put GC_MODE`) and deploy, after reading a report in
+`void project logs`.
 
-At the end, the run also saves a short report to `.gc/last-run.json` in the LFS bucket:
-when it ran, the mode, and per repo the result and counts (files listed, referenced,
-too young, candidates, bytes, moved). It holds no file ids and no error text; those are
-in the log lines. Each run replaces it, and agents read it with `gc_last_report`. A
-failed save is logged and does not fail the run.
+The run saves its report in the LFS bucket: the planner writes `.gc/last-run.json` (and
+`.gc/runs/<date>/plan.json`) with what it started and left out, and each instance writes
+`.gc/runs/<date>/<namespace>/<repo>.json` with its result and counts (files listed,
+referenced, too young, candidates, bytes, moved). They hold no file ids and no error text;
+those are in the log lines. Agents read them with `gc_last_report`. A failed save is
+logged and does not fail the run. The Cloudflare dashboard shows each instance's status.
 
 Setting it up (once, by the operator; none of it happens by itself):
 
 1. Containers need the Workers Paid plan and a deploy credential with Containers: Edit and
-   Cloudchamber: Edit.
+   Cloudchamber: Edit. If the deploy of the Workflow is refused, add Account Settings: Read.
 2. Build and push the image (needs Docker once per change):
    `docker build -f sandbox/Dockerfile -t hoard-gc:<tag> .` then
    `wrangler containers push hoard-gc:<tag>`. Put the digest it prints into
@@ -520,7 +542,8 @@ Setting it up (once, by the operator; none of it happens by itself):
    read the first report in the logs.
 
 `pnpm run dev` leaves the container out (Cloudflare's dev server cannot run containers on
-Windows). Schedules do not fire in dev; the cron's logic is covered by unit tests.
+Windows). Schedules do not fire in dev; the planner's and the Workflow's logic are covered
+by unit tests.
 
 ### Running it by hand
 
