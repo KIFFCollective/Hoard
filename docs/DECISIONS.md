@@ -645,6 +645,8 @@ Entries by period, for finding things quickly:
     step computes it), so a push that drops refs is caught by the 30 day pass or by time
     left over in the run, not at once. The upload marker is step 4.
 - 2026-12-10: Void 1.13.0 hold lifted at 1.14.0.
+- 2026-12-07: GC at scale step 3 deployed (PR #24) as Worker version 31092f66, with the D1
+  migration applied. The first scheduled run was 2026-12-13 03:00 UTC, in report mode.
 - 2026-12-12: GC at scale, step 4 (upload marker). The LFS batch route sets
   `upload_due_at` (upload time plus the 14 day grace, earliest value kept) with one upsert
   in `waitUntil`. A D1 error is logged and ignored.

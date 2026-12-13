@@ -212,7 +212,8 @@ function notifyUpload(onUpload: OnUpload, location: RepoLocation): void {
   try {
     onUpload(location);
   } catch (error) {
-    console.error("lfs-batch upload hook failed:", error);
+    // Same wording as markUpload's own log line, so one log search finds both failures.
+    console.error(`gc-upload-marker failed for ${location.namespace}/${location.repo}:`, error);
   }
 }
 

@@ -139,10 +139,11 @@ describe("handleBatch upload hook", () => {
 
   test("a hook that throws does not fail the batch", async () => {
     stubNetwork(missing);
-    vi.spyOn(console, "error").mockImplementation(() => {});
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const response = await handleBatch(batch("upload"), settings, () => {
       throw new Error("no execution context");
     });
     expect(response.status).toBe(200);
+    expect(log).toHaveBeenCalledWith("gc-upload-marker failed for team/cheese:", expect.any(Error));
   });
 });
