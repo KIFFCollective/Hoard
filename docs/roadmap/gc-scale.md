@@ -144,7 +144,8 @@ Cloudflare (limits, pricing, trigger and API pages):
   per instance by default; 50,000 concurrent instances per account; an optional
   per-Workflow `concurrency.limit`; creation 100 per second per Workflow; 2,000,000 queued
   instances; instance ID at most 100 characters; completed state kept 7 days by default (up
-  to 30); 10,000 subrequests per instance by default.
+  to 30); 10,000 subrequests per instance by default. Corrected 2026-12-13: the deployed
+  `hoard-gc-repo` Workflow has a 30 day default (section 5, Cost).
 - Triggers: `create()` or `createBatch()` (up to 100 instances per call; a duplicate ID is
   reported as error `10405`, not thrown) from a fetch, queue or scheduled handler; or
   `schedules` (cron) on the Workflow itself, up to 100 per account. A scheduled instance
@@ -382,6 +383,11 @@ changed, with the 30 day pass as the floor.
   included amounts in every row (10,000 typical repos: about 130,000 queue operations or
   130,000 steps a month against 1,000,000 and 500,000 included). (b) pays $0.80 for steps
   at 10,000 active repos.
+- Workflow storage (checked 2026-12-13, not part of the table's script): finished instances
+  are kept 30 days live, not the 7 assumed above. An instance of (c) was 1.2 to 1.8 KB as
+  returned by the API, a stand-in for the billed size. 10,000 repos weekly keep at most
+  about 50,000 instances, about 90 MB, inside the 1 GB-month included. No figure above
+  changes. It would start to cost above roughly 20 KB per instance.
 - The jump from $19.50 to $37 at 10,000 typical repos is the fresh sandbox overhead plus a
   $12.50 Durable Objects GB-second step (the cost script rounds up to whole millions). If
   V4 measures 3 s instead of 15 s, (c) drops to about $25.
@@ -458,7 +464,8 @@ Other races:
   object's `LastModified` for `revisit_at`; the sweep takes the mark time and refuses one
   older than 1 hour.
 - `workflows/gc-repo.ts`: new. `void.config.ts`: `cloudflare.workflows` entry with
-  `concurrency.limit` and a short retention (completed instances: 7 days is enough).
+  `concurrency.limit` and a short retention (completed instances: 7 days is enough). As
+  built, no retention is set and the live default is 30 days (section 5, Cost).
 - LFS batch route (`server/services/lfs.ts`): sets `upload_due_at` in `waitUntil`, never
   failing the batch.
 - New: the D1 schema with `gc_repo_state` and its first migration (`void db generate`).
@@ -502,7 +509,8 @@ Other races:
 5. **Workflow fan-out.** `workflows/gc-repo.ts`, the planner calling `createBatch`, the
    concurrency limit, instance IDs, per-repo reports and the M6 tool change. Integration
    run against a throwaway Worker with three repos, in report mode. Needs a deploy.
-   Built 2026-12-12, not deployed and the integration run not done (DECISIONS, 2026-12-12).
+   Built 2026-12-12 (DECISIONS, 2026-12-12). Deployed and run by hand on 2026-12-13 in report
+   mode (FINDINGS, step 5 live run). The planner has not run yet: first cron 2026-12-20.
 6. **Turn on and measure.** Deploy, read one report-mode run, compare container-hours with
    section 5, then the operator flips `GC_MODE` as B9 planned. Update the cost estimate.
 

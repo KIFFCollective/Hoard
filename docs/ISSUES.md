@@ -25,6 +25,15 @@ None filed. Candidates to watch:
   the `artifacts` type. Wrangler supports it. Seen 2026-11-07 (FINDINGS R7); not yet
   filed. hoard would move B7 to the binding once this is fixed. Still missing at Void
   1.12.2 and 1.13.0 (code read 2026-12-03).
+- Void 1.14.0: in a Void app, the built Worker does not read `CRON_SECRET` for
+  `POST /__void/scheduled`. `docs/guide/jobs.md` says to set it and send it in
+  `x-void-internal` for a manual trigger on a direct Cloudflare deployment; that sentence
+  speaks of a "framework job", and only the framework deploy wrapper
+  (`dist/wrapper-*.mjs`) reads it. The route a Void app gets
+  (`__voidTriggerUnauthorized`, generated in `dist/index.mjs`) accepts only
+  `__VOID_PROXY_TOKEN`, or the build key when that is unset. Checked 2026-12-13 in the
+  installed package and in hoard's `vp build` output, where `CRON_SECRET` does not appear.
+  Not tried against a deployed Worker. Not filed.
 - Cloudflare Artifacts: an incompressible file just under 32 MiB (random data, 1 KiB
   under) is rejected with `zlib member compressed data exceeds maximum`, which names no
   file and no limit. Files over 32 MiB get a clear `artifacts_git_receive_pack_object_too_large`

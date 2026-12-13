@@ -77,3 +77,8 @@ Format: `- YYYY-MM-DD: what happened, what fixed it, versions involved.`
   project link, so `void` and `secrets status` say "Not logged in" until
   `.void/project.json` (and `cloudflare.json`) are copied from the main checkout.
 - 2026-12-12: Void Workflows (void 1.14.0): `workflows/<name>.ts` becomes binding `WORKFLOW_<NAME>`; per-Workflow settings such as `concurrency: { limit }` go in `cloudflare.workflows` in `void.config.ts` with `binding`, `class_name` and `name`, and must be in every deploy or the limit is removed. Add `workflows` to the tsconfig `include`. `createBatch({ instances })` reports an existing ID as error code 10405 instead of throwing. Deploy not yet proven (VERIFY).
+- 2026-12-13: **Void 1.14.0: `CRON_SECRET` does not trigger a Void app's cron on a direct
+  deployment.** The built route for `POST /__void/scheduled` does not read it (docs/ISSUES.md
+  in hoard), whatever `docs/guide/jobs.md` suggests.
+- 2026-12-13: **Check a Workflow's real retention.** `GET .../workflows/<name>/versions`
+  shows `default_retention`. A new Paid Workflow had 30 days where the docs say 7.
