@@ -76,3 +76,4 @@ Format: `- YYYY-MM-DD: what happened, what fixed it, versions involved.`
   that reads the value from stdin would cover this. Also: a git worktree has no `.void/`
   project link, so `void` and `secrets status` say "Not logged in" until
   `.void/project.json` (and `cloudflare.json`) are copied from the main checkout.
+- 2026-12-12: Void Workflows (void 1.14.0): `workflows/<name>.ts` becomes binding `WORKFLOW_<NAME>`; per-Workflow settings such as `concurrency: { limit }` go in `cloudflare.workflows` in `void.config.ts` with `binding`, `class_name` and `name`, and must be in every deploy or the limit is removed. Add `workflows` to the tsconfig `include`. `createBatch({ instances })` reports an existing ID as error code 10405 instead of throwing. Deploy not yet proven (VERIFY).

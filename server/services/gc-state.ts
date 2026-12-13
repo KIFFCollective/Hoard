@@ -35,13 +35,21 @@ export interface GcRepoState {
 }
 
 // Why a repo is due. The order of the checks in isDue is the order of this list.
-export type DueReason = "orphan" | "new" | "failed" | "upload" | "revisit" | "full-pass";
+// "pushed" is decided by the ref check in gc-run.ts, not by isDue.
+export type DueReason = "orphan" | "new" | "failed" | "upload" | "revisit" | "full-pass" | "pushed";
 
 // What the run records after one repo. "reported" is a report-mode run: nothing was swept,
 // so the mark time is not recorded (last_marked_at means "the last mark that fed a
 // sweep"), and the repo stays due until a sweep-mode run marks it.
 export type RepoResult =
-  | { result: "marked" | "orphan"; markedAt: Date; revisitAt: Date | null }
+  // refsHash is the ref advertisement's hash from before the mark, or null when it could
+  // not be read. Null replaces an older hash, so a later run cannot match a stale one.
+  | {
+      result: "marked" | "orphan";
+      markedAt: Date;
+      revisitAt: Date | null;
+      refsHash: string | null;
+    }
   | { result: "reported" }
   | { result: "failed" };
 
@@ -49,6 +57,7 @@ export type RepoResult =
 // (the LFS batch route, step 4) can never lose an update.
 export interface GcStateStore {
   loadAll(): Promise<GcRepoState[]>;
+  load(namespace: string, repo: string): Promise<GcRepoState | undefined>;
   // Sets last_result to "running" and started_at to `at`.
   markStarted(namespace: string, repo: string, at: Date): Promise<void>;
   record(namespace: string, repo: string, outcome: RepoResult): Promise<void>;
@@ -87,7 +96,8 @@ export function isDue(
 ): DueReason | null {
   if (!repo.exists) return "orphan";
   if (state === undefined || state.lastMarkedAt === null) return "new";
-  if (state.lastResult === "failed") return "failed";
+  // A "running" state that nothing holds any more is an attempt that never finished.
+  if (state.lastResult === "failed" || state.lastResult === "running") return "failed";
   if (isPast(state.uploadDueAt, now)) return "upload";
   if (isPast(state.revisitAt, now)) return "revisit";
   if (now.getTime() - Date.parse(state.lastMarkedAt) >= FULL_PASS_MS) return "full-pass";
@@ -101,7 +111,7 @@ export function isRunning(state: GcRepoState | undefined, now: Date): boolean {
 }
 
 export interface PlannedRepo extends RepoPrefix {
-  // Null for a repo that is not due; the cron still takes it if time is left.
+  // Null for a repo the state does not call due; its instance still checks its refs.
   due: DueReason | null;
 }
 

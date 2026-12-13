@@ -2572,3 +2572,18 @@ deploy before traffic moves. Checked at the first Workflow deploy, with the oper
 `docs/roadmap/gc-scale.md` is updated: the push signal is the ref advertisement hash,
 checked by each repo's Workflow instance before it starts a container, instead of
 `last_push_at` in the planner.
+
+## GC at scale, step 5: Workflow fan-out (2026-12-12)
+
+Built, not deployed. Checked without a deploy:
+
+- `vp build` writes `dist/ssr/wrangler.json` with the workflow `hoard-gc-repo` (binding
+  `WORKFLOW_GC_REPO`, class `GcRepoWorkflow`, `concurrency.limit` 10), the unchanged
+  `hoard-gc-sandbox` container, the Sunday cron and the D1 binding.
+- `createBatch({ instances })` reports an existing ID in `errors` (code 10405) and does not
+  throw (Cloudflare Workflows docs, read 2026-12-12).
+- A deploy without `concurrency.limit` removes the limit (concurrency limits page,
+  modified 2026-11-10).
+
+Open until the first deploy: V2 (`void/sandbox` inside a step), V5 (deploy token), and the
+ref advertisement request from a Worker (R9 read it with curl).

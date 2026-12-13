@@ -660,3 +660,22 @@ Entries by period, for finding things quickly:
     collection, never delete more.
   - The statement is tested on Node's SQLite with the real migration, behind a few lines
     that stand in for the D1 binding, because keeping the earliest value is SQL's job.
+- 2026-12-12: GC at scale, step 5 (Workflow fan-out). The cron is now a planner that starts
+  one `gc-repo` Workflow instance per repo with `createBatch`; `workflows/gc-repo.ts` marks
+  and sweeps, with `concurrency.limit` 10. Choices made in the build:
+  - The ref advertisement hash (accepted by the maintainer, FINDINGS R9) is stored only
+    with a sweep-fed mark, taken before the clone. A repo is skipped only when state does
+    not call it due and a hash was read and matches. A failed or incomplete advertisement
+    means a mark. A skip writes no state, so the 30 day pass still comes due.
+  - An orphan is confirmed with `getRepo` (404) inside the mark step, because an instance
+    can wait in the queue for hours and the repo may have been created again.
+  - A `running` state older than the one hour hold now counts as `failed`: an instance
+    that died mid sweep must not be skipped on an unchanged hash.
+  - The step's sweep stops after 10 minutes (`revisit_at` then brings the repo back), so it
+    ends inside the 20 minute step timeout.
+  - Per-repo report keys are `.gc/runs/<date>/<namespace>/<repo>.json`, not the hashed name
+    the design sketched, so `gc_last_report` lists one namespace without reading the rest.
+    It returns at most 200 lines and says `complete: false` beyond that.
+  - No `default_retention`: the paid default (7 days) is what the design asked for.
+  - `GC_MODE` is read when an instance runs, so queued instances follow a change back to
+    `report`.
