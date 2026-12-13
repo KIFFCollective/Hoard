@@ -645,3 +645,18 @@ Entries by period, for finding things quickly:
     step computes it), so a push that drops refs is caught by the 30 day pass or by time
     left over in the run, not at once. The upload marker is step 4.
 - 2026-12-10: Void 1.13.0 hold lifted at 1.14.0.
+- 2026-12-07: GC at scale step 3 deployed (PR #24) as Worker version 31092f66, with the D1
+  migration applied. The first scheduled run was 2026-12-13 03:00 UTC, in report mode.
+- 2026-12-12: GC at scale, step 4 (upload marker). The LFS batch route sets
+  `upload_due_at` (upload time plus the 14 day grace, earliest value kept) with one upsert
+  in `waitUntil`. A D1 error is logged and ignored.
+  - "Hands out an upload URL" is taken literally: a batch whose objects are all stored and
+    young gets no upload action and writes nothing. Downloads and refused calls write
+    nothing.
+  - One narrow gap, accepted: if an older marker is already due while the weekly run is
+    working on the repo, an upload that lands after the sweep listed R2 keeps the older
+    value, and the run's final write then clears it. That upload waits for the 30 day pass
+    (or a later upload's marker). Closing it needs a second column; it can only delay
+    collection, never delete more.
+  - The statement is tested on Node's SQLite with the real migration, behind a few lines
+    that stand in for the D1 binding, because keeping the earliest value is SQL's job.

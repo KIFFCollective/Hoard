@@ -1,8 +1,7 @@
 # Garbage collection at scale: research and design
 
 Status (2026-12-06): design approved by the maintainer on PR #20, with the answers in
-section 9. No code, no deploy, no Cloudflare resources created yet. The next step is the
-R9 spike (section 8, step 2); build steps wait for its findings.
+section 9. Progress is recorded per build step in section 8.
 
 Updated 2026-12-07 after the R9 spike (FINDINGS R9): `last_push_at` is never set by
 Artifacts, so the push signal is now a hash of each repo's ref advertisement, checked by the
@@ -488,11 +487,13 @@ Other races:
    `isDue`, `planRun`, the 1 hour mark-age check, `revisit_at`, the REST-list discovery,
    and a fresh sandbox per repo inside today's loop. Behaviour: same weekly cron, but it
    now spends its 10 minutes on due repos first. Unit tests with fakes. Ships value alone.
-   Built 2026-12-07, not deployed (DECISIONS, 2026-12-07). Left for later steps: the ref
-   advertisement hash (`refs_hash`), and recording marks in report mode (not done on
-   purpose: `last_marked_at` is the last mark that fed a sweep).
+   Built 2026-12-07 (DECISIONS, 2026-12-07). Deployed the same day (PR #24, Worker version
+   31092f66, D1 migration applied); the first scheduled run was 2026-12-13 03:00 UTC in report
+   mode. Left for later steps: the ref advertisement hash (`refs_hash`), and recording marks in
+   report mode (not done on purpose: `last_marked_at` is the last mark that fed a sweep).
 4. **Upload marker in the LFS batch route.** `upload_due_at`, never failing the batch.
    Unit tests for "first upload sets it, later ones do not move it, a D1 error is ignored".
+   Built 2026-12-12, not deployed (DECISIONS, 2026-12-12).
 5. **Workflow fan-out.** `workflows/gc-repo.ts`, the planner calling `createBatch`, the
    concurrency limit, instance IDs, per-repo reports and the M6 tool change. Integration
    run against a throwaway Worker with three repos, in report mode. Needs a deploy.

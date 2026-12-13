@@ -15,16 +15,12 @@ before deploys and new resources. Finished work is recorded in the roadmaps,
   `test/test`, FINDINGS B9). The first scheduled run is Sunday 2026-12-13 03:00 UTC,
   and its `gc-candidate` and `gc-repo` lines are in `void project logs`. To sweep, set
   `GC_MODE=sweep` (in Infisical `prod:/hoard`, then `pnpm run deploy`).
-- **[Agent] GC at scale: run the R9 spike** (`docs/roadmap/gc-scale.md`, section 8, step 2).
-  Design approved 2026-12-06 (option C, D1 state, concurrency 10). Build steps wait for
-  the spike's findings on V1 to V5.
-- **[Agent] Deploy GC at scale step 3** with the go-ahead. Step 3 (per-repo unit and D1
-  state, still in the cron) is built and tested locally (DECISIONS, 2026-12-07). The
-  deploy is the first with a D1 database: `void deploy` creates it and applies
-  `db/migrations/`, so the deploy token may need D1: Edit (gc-scale.md, decision 4). After
-  it, check `wrangler d1 execute` (or the dashboard) shows `gc_repo_state`, and read the
-  next Sunday run's `gc-run` line (`due`, `not_reached_due`). Next build step: step 4, the
-  upload marker in the LFS batch route.
+- **[Agent] Deploy GC at scale step 4** (the upload marker) with the go-ahead. No new
+  resource or migration: step 3, already deployed, created the D1 table. After it, push an
+  LFS file to a test repo and check that its `gc_repo_state` row has `upload_due_at`, and
+  that `void project logs` has no `gc-upload-marker failed` line.
+- **[Agent] GC at scale step 5** (Workflow fan-out, `docs/roadmap/gc-scale.md`, section 8)
+  is the next build step. It needs a deploy.
 - **[Agent] MCP plan:** M1 to M7 are done and deployed (`docs/roadmap/mcp.md`); the M5
   integration run passed 64 of 64 against production. M7 (repo tools on
   `/mcp/<namespace>/<repo>` for repo-token holders) is built and deployed (2026-12-07);

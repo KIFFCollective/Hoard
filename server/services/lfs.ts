@@ -204,8 +204,25 @@ export function isBatchBodyTooLarge(contentLength: string | null): boolean {
   return Number(contentLength) > MAX_BATCH_BODY_BYTES;
 }
 
+// Told when a batch hands out at least one upload URL (garbage collection's upload marker).
+export type OnUpload = (location: RepoLocation) => void;
+
+// Calls the upload hook. The batch answer must not depend on it, so a throw is only logged.
+function notifyUpload(onUpload: OnUpload, location: RepoLocation): void {
+  try {
+    onUpload(location);
+  } catch (error) {
+    // Same wording as markUpload's own log line, so one log search finds both failures.
+    console.error(`gc-upload-marker failed for ${location.namespace}/${location.repo}:`, error);
+  }
+}
+
 // POST /git/<namespace>/<repo>.git/info/lfs/objects/batch
-export async function handleBatch(request: Request, settings: LfsSettings): Promise<Response> {
+export async function handleBatch(
+  request: Request,
+  settings: LfsSettings,
+  onUpload: OnUpload = () => {},
+): Promise<Response> {
   const url = new URL(request.url);
   const location = parseLfsPath(url.pathname, "objects/batch");
   if (location === null) return lfsJson({ message: "Not found" }, 404);
@@ -243,7 +260,11 @@ export async function handleBatch(request: Request, settings: LfsSettings): Prom
   if (refused) return refused;
 
   try {
-    return lfsJson(await buildBatchResponse(batch, storeFor(settings, location)), 200);
+    const response = await buildBatchResponse(batch, storeFor(settings, location));
+    if (response.objects.some((object) => object.actions && "upload" in object.actions)) {
+      notifyUpload(onUpload, location);
+    }
+    return lfsJson(response, 200);
   } catch (error) {
     console.error("lfs-batch failed:", error);
     return lfsJson({ message: "Storage is unavailable, try again later" }, 503);
