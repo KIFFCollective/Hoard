@@ -2,11 +2,29 @@
 // is one INSERT ... ON CONFLICT DO UPDATE statement, so it is atomic and needs no read
 // first (gc-scale.md, section 4, "One row, two writers").
 //
-// Not unit tested: the tests use a fake GcStateStore. The statements are small on purpose.
+// The store is not unit tested: the tests use a fake GcStateStore. The statements are small
+// on purpose. The upload marker runs against SQLite in test/gc-upload-marker.test.ts,
+// because keeping the earliest value is SQL's job.
 
 import { db, sql } from "void/db";
 import { gcRepoState } from "../../db/schema.ts";
-import type { GcRepoState, GcStateStore, RepoResult } from "./gc-state.ts";
+import type { GcRepoState, GcStateStore, RepoResult, WriteUploadDue } from "./gc-state.ts";
+
+// The LFS batch route's one write. `database` is a parameter so the test can pass its own.
+export function uploadDueWriter(database: typeof db): WriteUploadDue {
+  return async (namespace, repo, dueAt) => {
+    await database
+      .insert(gcRepoState)
+      .values({ namespace, repo, uploadDueAt: dueAt.toISOString() })
+      .onConflictDoUpdate({
+        target: [gcRepoState.namespace, gcRepoState.repo],
+        // Keep the earliest due time, so a busy repo cannot push its own mark back forever.
+        set: {
+          uploadDueAt: sql`MIN(COALESCE(${gcRepoState.uploadDueAt}, excluded.upload_due_at), excluded.upload_due_at)`,
+        },
+      });
+  };
+}
 
 export const d1GcStateStore: GcStateStore = {
   async loadAll(): Promise<GcRepoState[]> {

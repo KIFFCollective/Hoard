@@ -493,6 +493,7 @@ Other races:
    purpose: `last_marked_at` is the last mark that fed a sweep).
 4. **Upload marker in the LFS batch route.** `upload_due_at`, never failing the batch.
    Unit tests for "first upload sets it, later ones do not move it, a D1 error is ignored".
+   Built 2026-12-12, not deployed (DECISIONS, 2026-12-12).
 5. **Workflow fan-out.** `workflows/gc-repo.ts`, the planner calling `createBatch`, the
    concurrency limit, instance IDs, per-repo reports and the M6 tool change. Integration
    run against a throwaway Worker with three repos, in report mode. Needs a deploy.

@@ -112,8 +112,8 @@ R2. Accepted for the experiment, and accepted again at G1 (FINDINGS G1).
 Core stack is KIFF Full Stack Cloudflare (`docs/TECH_STACK.md`). Project choices:
 
 - Void native app with `routes/` only. No `pages/`, no Svelte, no client code.
-- No D1. The R5 auth decision (forward and validate the caller's token) needs no
-  database.
+- D1 only for garbage collection state (`docs/roadmap/gc-scale.md`). The R5 auth decision
+  (forward and validate the caller's token) needs no database.
 - R2 for LFS objects. Presigned URLs are signed with `aws4fetch` against the S3 API
   domain, because R2 presigned URLs do not work on custom domains and Void's storage
   guide does not offer presigning (checked in R4). aws4fetch `^1.0.20`.
@@ -122,7 +122,7 @@ Core stack is KIFF Full Stack Cloudflare (`docs/TECH_STACK.md`). Project choices
   because Void cannot deploy it yet.
 - Workers Paid plan, because Artifacts requires it. This breaks TECH_STACK principle 8
   (free tier); recorded in `docs/DECISIONS.md`.
-- Not taken from the stack template: Svelte pages and `@void/svelte`, `zod`, D1, and
+- Not taken from the stack template: Svelte pages and `@void/svelte`, `zod`, and
   varlock for local values. Local development reads a plain root `.env` that holds real
   R2 and Artifacts credentials (README); production values come from Infisical
   (TECH_STACK module 8.8, DECISIONS 2026-12-03).

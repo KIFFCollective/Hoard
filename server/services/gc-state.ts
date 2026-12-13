@@ -54,6 +54,26 @@ export interface GcStateStore {
   record(namespace: string, repo: string, outcome: RepoResult): Promise<void>;
 }
 
+// Writes upload_due_at for one repo, keeping the earliest value already there.
+export type WriteUploadDue = (namespace: string, repo: string, dueAt: Date) => Promise<void>;
+
+// The upload marker (step 4): the LFS batch route calls this when it hands out an upload
+// URL, so the repo is marked again once the grace has passed, even if no push ever follows.
+// It never throws: an upload must not fail because of this bookkeeping, and the 30 day full
+// pass still finds what a lost marker would have.
+export async function markUpload(
+  write: WriteUploadDue,
+  namespace: string,
+  repo: string,
+  now: Date,
+): Promise<void> {
+  try {
+    await write(namespace, repo, new Date(now.getTime() + GRACE_MS));
+  } catch (error) {
+    console.error(`gc-upload-marker failed for ${namespace}/${repo}:`, error);
+  }
+}
+
 function isPast(iso: string | null, now: Date): boolean {
   return iso !== null && Date.parse(iso) <= now.getTime();
 }
