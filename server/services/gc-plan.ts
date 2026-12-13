@@ -78,6 +78,9 @@ export async function planAndStart(deps: GcPlanDeps): Promise<GcPlanReport> {
     running: plan.running,
     planned: {},
   };
+  // Saved before the first batch too: if the cron dies part way, `gc_last_report` still
+  // points at this run and shows the lines its instances write.
+  await saveReport(deps, report);
   for (let first = 0; first < targets.length; first += BATCH_SIZE) {
     if (first > 0) await deps.sleep(BATCH_PAUSE_MS);
     await startBatch(deps, run, targets.slice(first, first + BATCH_SIZE), report);
@@ -97,13 +100,22 @@ export async function planAndStart(deps: GcPlanDeps): Promise<GcPlanReport> {
       unchecked: unchecked.length,
     }),
   );
+  await saveReport(deps, report);
+  return report;
+}
+
+async function saveReport(deps: GcPlanDeps, report: GcPlanReport): Promise<void> {
   try {
-    await deps.putReport(planKey(run), report);
+    await deps.putReport(planKey(report.run), report);
     await deps.putReport(LAST_REPORT_KEY, report);
   } catch (error) {
     console.error(`gc-plan: report not saved: ${error instanceof Error ? error.message : "error"}`);
   }
-  return report;
+}
+
+// A namespace may be named like an inherited property ("constructor").
+export function plannedCount(planned: Record<string, number>, namespace: string): number {
+  return Object.hasOwn(planned, namespace) ? (planned[namespace] ?? 0) : 0;
 }
 
 // Starts one batch and counts what happened. A batch that fails as a whole is logged and
@@ -142,6 +154,6 @@ async function startBatch(
   report.started += targets.length - existing - failed.size;
   targets.forEach(({ namespace, repo }, index) => {
     if (failed.has(index)) report.failed_to_start.push(`${namespace}/${repo}`);
-    else report.planned[namespace] = (report.planned[namespace] ?? 0) + 1;
+    else report.planned[namespace] = plannedCount(report.planned, namespace) + 1;
   });
 }

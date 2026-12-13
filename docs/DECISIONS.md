@@ -679,3 +679,8 @@ Entries by period, for finding things quickly:
   - No `default_retention`: the paid default (7 days) is what the design asked for.
   - `GC_MODE` is read when an instance runs, so queued instances follow a change back to
     `report`.
+- 2026-12-12: GC at scale, step 5, after review. The ref advertisement is hashed only when
+  it lists at least one ref. A protocol v2 capability list has the same envelope and does
+  not change with a push, so its hash would skip changed repos. Anything unrecognised,
+  including an empty repo's reply, means a mark and no stored hash. The planner now also
+  saves its summary before the first batch.

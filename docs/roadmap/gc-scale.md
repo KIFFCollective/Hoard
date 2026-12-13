@@ -295,6 +295,11 @@ one token operation (0.2 billed operations) per repo per week, about 8,700 opera
 month at 10,000 repos, about $1.30 after the free 10,000. The account API token is refused
 on the Git endpoint (401), so the token is needed.
 
+Built (step 5): a reply that lists no ref is treated as unknown, so the repo is marked and no
+hash is stored. A repo that is then marked mints a second token for the clone, so a marked
+repo costs two token operations a week, up to about $2.60 a month at 10,000 repos instead of
+$1.30.
+
 ## 5. Options compared
 
 All three use the same per-repo unit of work: mint a 10 minute read token, start a fresh

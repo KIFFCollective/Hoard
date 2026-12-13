@@ -131,6 +131,23 @@ describe("planAndStart", () => {
     expect(report.planned).toEqual({ team: 149 });
   });
 
+  test("the summary is saved before the first batch, so a cut off run is visible", async () => {
+    const h = harness([live("a")]);
+    let saved: unknown;
+    h.deps.createBatch = async () => {
+      saved = structuredClone(h.reports.get(".gc/last-run.json"));
+      return { errors: [] };
+    };
+    await planAndStart(h.deps);
+    expect(saved).toMatchObject({ run: "2026-12-06", repos: 1, started: 0 });
+  });
+
+  test("a namespace named like an inherited property is counted from zero", async () => {
+    const h = harness([{ namespace: "constructor", repo: "a", exists: true }]);
+    const report = await planAndStart(h.deps);
+    expect(report.planned.constructor).toBe(1);
+  });
+
   test("unreadable state makes every repo due", async () => {
     const h = harness([live("a")]);
     h.deps.loadStates = async () => {
@@ -141,7 +158,8 @@ describe("planAndStart", () => {
 });
 
 describe("refsHash", () => {
-  const advertisement = "001e# service=git-upload-pack\n0000003fabc refs/heads/main\0x\n0000";
+  const oid = "a".repeat(40);
+  const advertisement = `001e# service=git-upload-pack\n0000003d${oid} refs/heads/main\n0000`;
   const answer = (body: string, status = 200) => {
     const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response(body, { status }));
     vi.stubGlobal("fetch", fetch);
@@ -156,11 +174,24 @@ describe("refsHash", () => {
     expect(fetch.mock.calls[0]?.[0]).toBe(`${url}/info/refs?service=git-upload-pack`);
     expect(fetch.mock.calls[0]?.[1].headers).toEqual({ authorization: "Bearer secret" });
 
-    answer(advertisement.replace("abc", "abd"));
+    answer(advertisement.replace(oid, "b".repeat(40)));
     expect(await refsHash(url, "secret")).not.toBe(first);
   });
 
+  const pkt = (line: string) => (line.length + 4).toString(16).padStart(4, "0") + line;
+  const service = `${pkt("# service=git-upload-pack\n")}0000`;
+
   test.each([
+    [
+      "a protocol v2 capability list",
+      `${service}${pkt("version 2\n")}${pkt("ls-refs=unborn\n")}${pkt("fetch=shallow\n")}0000`,
+      200,
+    ],
+    [
+      "an empty repo, which lists no refs",
+      `${service}${pkt(`${"0".repeat(40)} capabilities^{}\0symref=HEAD:refs/heads/main\n`)}0000`,
+      200,
+    ],
     ["an error status", advertisement, 500],
     ["an error page", "<html>nope</html>", 200],
     ["a cut off answer", advertisement.slice(0, -10), 200],

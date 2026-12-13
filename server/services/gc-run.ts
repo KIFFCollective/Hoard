@@ -53,6 +53,9 @@ export const SHORT_STEP = {
   timeout: "2 minutes",
 } as const;
 
+// A retry is another sweep's worth of subrequests (about 3,000 for 1,000 moves, of 10,000
+// an instance). That is fine because a sweep that moved anything returns a report instead
+// of throwing, so it is never retried. Keep it that way.
 export const MARK_STEP = {
   retries: { limit: 2, delay: "5 minutes" },
   timeout: "20 minutes",

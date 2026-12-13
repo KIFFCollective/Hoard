@@ -484,7 +484,8 @@ never finished, when an upload's grace has passed, when a young unreferenced fil
 age, or after 30 days without a mark. Otherwise the instance reads the repo's ref
 advertisement with a read token (a free request) and compares its hash with the one stored
 at the last sweep-fed mark. A push, a deleted branch or a force push changes it. The repo
-is skipped only when the hashes match; a failed read means a mark.
+is skipped only when the hashes match. A failed read, or a reply that lists no refs, means
+a mark, and no hash is stored.
 
 The mark step runs in a fresh Cloudflare Sandbox (a container built from
 `sandbox/Dockerfile`, with git and git-lfs), destroyed afterwards, with a read token that

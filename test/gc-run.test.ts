@@ -304,6 +304,17 @@ describe("the ref check", () => {
     expect(h.reports.get(REPORT_KEY)).toMatchObject({ due: "pushed" });
   });
 
+  test("a check that cannot tell marks and stores no hash", async () => {
+    const h = harness();
+    h.state.row = clean();
+    h.deps.refsHash = async () => {
+      throw new Error("the answer is not a complete ref advertisement that lists refs");
+    };
+    await h.run();
+    expect(h.swept).toHaveLength(1);
+    expect(h.state.writes.at(-1)).toMatchObject({ result: "marked", refsHash: null });
+  });
+
   test("no stored hash never matches a failed check", async () => {
     const h = harness();
     h.state.row = { ...clean(), refsHash: null };

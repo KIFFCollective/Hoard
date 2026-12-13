@@ -45,6 +45,7 @@ import {
   type GcPlanReport,
   type GcRepoReport,
 } from "./gc-report.ts";
+import { plannedCount } from "./gc-plan.ts";
 import { getJson, listObjectKeys, type R2Settings } from "./presign.ts";
 import { isValidNamespace, isValidRepoName, isValidTokenId } from "../names.ts";
 import { describeAuthorization } from "../redact.ts";
@@ -473,7 +474,7 @@ async function lastGcReport(r2: R2Settings, namespace: string) {
     run: plan.run,
     started_at: plan.started_at,
     mode: plan.mode,
-    planned: plan.planned[namespace] ?? 0,
+    planned: plannedCount(plan.planned, namespace),
     repos,
     complete: page.keys.length <= MAX_REPORT_LINES && page.nextContinuationToken === null,
     unchecked: plan.unchecked.filter(inNamespace),
@@ -488,6 +489,7 @@ function isPlanReport(value: unknown): value is GcPlanReport {
   return (
     typeof report.run === "string" &&
     typeof report.planned === "object" &&
+    report.planned !== null &&
     Array.isArray(report.unchecked) &&
     Array.isArray(report.failed_to_start)
   );
