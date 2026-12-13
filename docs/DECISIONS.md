@@ -677,6 +677,7 @@ Entries by period, for finding things quickly:
     the design sketched, so `gc_last_report` lists one namespace without reading the rest.
     It returns at most 200 lines and says `complete: false` beyond that.
   - No `default_retention`: the paid default (7 days) is what the design asked for.
+    Corrected 2026-12-13: the live Workflow keeps finished instances for 30 days (entry below).
   - `GC_MODE` is read when an instance runs, so queued instances follow a change back to
     `report`.
 - 2026-12-12: GC at scale, step 5, after review. The ref advertisement is hashed only when
@@ -684,3 +685,7 @@ Entries by period, for finding things quickly:
   not change with a push, so its hash would skip changed repos. Anything unrecognised,
   including an empty repo's reply, means a mark and no stored hash. The planner now also
   saves its summary before the first batch.
+- 2026-12-13: Correction after the step 5 deploy: `hoard-gc-repo` keeps finished instances
+  for 30 days, not the 7 assumed on 2026-12-12 (FINDINGS, step 5 live run). No config
+  changed: the storage this adds stays inside the included 1 GB-month, so 30 days is left
+  as it is. A shorter `default_retention` remains possible if that changes.

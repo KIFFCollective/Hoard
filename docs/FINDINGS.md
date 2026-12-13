@@ -57,6 +57,7 @@ Everything created for the experiment, so it can be deleted. Prefix `lfsx-test-`
 | B9 production    | Kept on purpose (B9 deploy, approved): container application `hoard-gc-sandbox` with Durable Object class `SandboxV1` on the `hoard` Worker, cron `0 3 * * SUN`, Worker secret `GC_TOKEN` (Infisical `prod:/hoard`), and lifecycle rule `trash-expiry` (`.trash/`, 30 days) on bucket `lfsx-test`.                                                                             | 2026-12-06 | Part of hoard. Rule: `wrangler r2 bucket lifecycle remove lfsx-test trash-expiry`.                                                                        |
 | `lfsx-test-mcp`  | Artifacts namespace for the MCP integration runs (M5), created 2026-12-06 by `scripts/mcp-integration.ts` with `CREATE_NAMESPACE=1`, approved by the operator. Listed in `AGENT_NAMESPACES`. Each run deletes the repos it makes (`lfsx-test-mcp-<t>-*`) and their tokens go with them.                                                                                        | 2026-12-06 | Keep while agents are tested. Then remove it from `AGENT_NAMESPACES` and delete it (empty) with `DELETE .../artifacts/namespaces/lfsx-test-mcp`.          |
 | R9 spike repos   | `lfsx-test-r9-<time>` and `lfsx-test-r9b-<time>` in namespace `test`, from `scripts/r9-last-push.sh` and `scripts/r9-refs-fingerprint.sh`, with their write tokens and one 10 minute read token, never printed. Both scripts delete the repo on exit (HTTP 202 seen for both).                                                                                                 | 2026-12-07 | Already deleted.                                                                                                                                          |
+| Step 5 live run  | Three `lfsx-test-step5-1797154526-{a,b,c}` repos in namespace `test` with hand-written `gc_repo_state` rows.                                                                                                                                                                                                                                                                   | 2026-12-13 | Repos and rows checked gone. Their report files under `.gc/runs/` not checked.                                                                            |
 
 ## Wrong assumptions
 
@@ -2105,7 +2106,8 @@ techstacks main).
   R4/R6 tests. Nothing moved. `test/lfsx-test-seed`: 2 objects, both referenced.
 - Not yet seen: the scheduled run inside the container. The first one is Sunday
   2026-12-13 03:00 UTC, in report mode. There is no manual trigger on production
-  without adding `CRON_SECRET` (Void's documented trigger), which was not done.
+  without adding `CRON_SECRET` (Void's documented trigger), which was not done. Later found:
+  the built Worker does not read `CRON_SECRET` (docs/ISSUES.md).
 
 ## Optional template (2026-12-06)
 
@@ -2586,4 +2588,44 @@ Built, not deployed. Checked without a deploy:
   modified 2026-11-10).
 
 Open until the first deploy: V2 (`void/sandbox` inside a step), V5 (deploy token), and the
-ref advertisement request from a Worker (R9 read it with curl).
+ref advertisement request from a Worker (R9 read it with curl). The live run below settles
+them.
+
+### Step 5 live run (2026-12-13)
+
+Deployed, then run on the production Worker with `GC_MODE=report`. Instances were created
+through the Workflows API (trigger source `api`), not by the cron, for three throwaway
+repos `lfsx-test-step5-1797154526-{a,b,c}` in namespace `test`. All six instances
+completed. Read back from the Workflows API:
+
+| Run | Repo    | `check refs` result     | Instance result | Steps after `check refs`       |
+| --- | ------- | ----------------------- | --------------- | ------------------------------ |
+| 1   | a, b, c | `due: new`, a hash      | `marked`        | `mark and sweep`, `save state` |
+| 2   | a, b    | `due: null`, as run 1   | `unchanged`     | `save report`                  |
+| 2   | c       | `due: pushed`, new hash | `marked`        | `mark and sweep`, `save state` |
+
+Proven:
+
+- `void/sandbox` works inside a Workflow step (R9 V2): every `mark and sweep` step returned
+  the mark's counts.
+- The ref advertisement request and hash work from the Worker.
+- An unchanged repo is skipped without a container. The state rows that made this possible
+  were written by hand: in report mode the Worker stores no hash.
+- A pushed repo is marked again.
+- The Workflow has `concurrency.limit` 10, and deploying it worked (V5).
+
+Not proven:
+
+- The planner starting one instance per due repo. Its first cron run is 2026-12-20.
+- The Worker storing the ref hash itself. Only a sweep-fed mark does that, so it waits for
+  `GC_MODE=sweep`.
+
+Retention: the live Workflow version has `default_retention` 2592000000 ms (30 days) for
+both success and error, with nothing set in `void.config.ts`. The Workflows docs (read
+2026-12-13, "Default instance retention") give 7 days for Paid Workflows created after the
+2026-09-10 default change, and `hoard-gc-repo` was created on 2026-12-13. The reason for the
+difference is not known. Storage cost: gc-scale.md section 5.
+
+Checked afterwards: the three repos are not in namespace `test`, and `gc_repo_state` has no
+`lfsx-test-step5` row. The per-repo report files under `.gc/runs/2026-12-13/` were not
+checked.

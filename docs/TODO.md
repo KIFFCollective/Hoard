@@ -13,17 +13,9 @@ before deploys and new resources. Finished work is recorded in the roadmaps,
 - **[Operator] Read the first garbage collection report** before turning sweeping on.
   The manual dry run of 2026-12-06 found 1 candidate (a 3 byte test object in
   `test/test`, FINDINGS B9). The first scheduled run is Sunday 2026-12-13 03:00 UTC,
-  and its `gc-candidate` and `gc-repo` lines are in `void project logs`. To sweep, set
+  and its `gc-candidate` and `gc-repo` lines are in `void project logs`. That run was before
+  step 5; the first run of the new planner is Sunday 2026-12-20. To sweep, set
   `GC_MODE=sweep` (in Infisical `prod:/hoard`, then `pnpm run deploy`).
-- **[Agent] Deploy GC at scale step 5** (the Workflow fan-out) with the go-ahead. It adds a
-  Cloudflare Workflow (`hoard-gc-repo`), no new database or migration. The deploy token may
-  need Account Settings: Read (gc-scale.md, section 9). After it: check the Workflow's
-  concurrency limit is 10, and after the next scheduled run that `gc-plan` and `gc-repo`
-  log lines appear, instances ran in a sandbox (FINDINGS R9, V2) and `gc_last_report`
-  answers. Until that run, `gc_last_report` says there is no report yet (new format).
-- **[Agent] Integration run for step 5** (throwaway `lfsx-test-` Worker, three repos, report
-  mode), if the maintainer wants it before the production deploy. Not done: it needs a
-  deploy and new resources.
 - **[Operator] Consider an R2 lifecycle rule on `.gc/runs/`** (for example 90 days): each
   run now leaves one small file per repo.
 - **[Agent] GC at scale step 6** (turn on and measure, `docs/roadmap/gc-scale.md`) follows.
@@ -44,11 +36,10 @@ before deploys and new resources. Finished work is recorded in the roadmaps,
 - **[Operator] Hand out `AGENT_ADMIN_TOKEN`** to the developers who will use agents
   (it is in Infisical `prod:/hoard`), and decide which team namespace to add to
   `AGENT_NAMESPACES` beyond `test` and `lfsx-test-mcp` (plan question 2).
-- **[Agent] After 2026-12-13, check the first scheduled run.** Check that the container
-  started, that each repo got a `gc-repo` line without `failed`, how long the run took
-  against the 15 minute cron limit, and the Containers cost in the dashboard. Also check
-  that `.gc/last-run.json` was saved and that `gc_last_report` returns it. If the repos do not fit in one run, add the per-repo "last run" marker under `.gc/`
-  (FINDINGS R8).
+- **[Agent] After 2026-12-20, check the planner's first scheduled run.** Check that there is
+  a `gc-plan` log line, one instance per due repo, no `gc-repo` line with `failed`, that
+  `gc_last_report` answers, and the Containers cost in the dashboard. The Worker storing a
+  ref hash itself can only be checked once `GC_MODE` is `sweep` (FINDINGS, step 5 live run).
 - **[Agent] Rerun `scripts/b9-integration.sh` against production** when convenient
   (`PROXY=https://hoard.<subdomain>.workers.dev`). `.env` has the production `GC_TOKEN`
   and `ADMIN_TOKEN`. The integration scripts read `ADMIN_TOKEN` from `.env`, so `.env`
