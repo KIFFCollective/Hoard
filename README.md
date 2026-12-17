@@ -829,8 +829,11 @@ flowchart LR
 - **Try it with no account:** run `pnpm run dev` and open `/browse?mock`. In dev only, this
   swaps in the SDK's sample data (`@cloudflare/artifacts/mock`). Production builds leave it out.
 - **Cost:** every view is Artifacts REST reads, which count against the account limit of
-  about 1,200 requests per 5 minutes. The tree is read one folder at a time, and files over
-  1 MB, binary files and large diffs show a notice instead of content.
+  about 1,200 requests per 5 minutes. Measured on a 6,000 commit repo: a list, tree, file or
+  log page is 1 to 4 reads; a commit diff is about 6 reads plus 2 per file shown, so the
+  viewer shows at most 25 files (a 75 file commit cost 56 reads, 156 with the SDK default).
+  The tree is read one folder at a time, and files over 1 MB, binary files and large diffs
+  show a notice instead of content.
 - The SDK is 0.1.0 and its API is unstable; the version is a caret range.
 
 ## Development

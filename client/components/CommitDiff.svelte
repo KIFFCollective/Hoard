@@ -20,7 +20,12 @@
 
   // The SDK caps a diff by file count and size and says so in `truncated`, `omittedFiles`
   // and each file's `kind`; this view shows those notes rather than hiding them.
-  const diff = useQuery(() => browser, (queries) => queries.commitDiff(namespace, repo, hash));
+  // Each shown file costs about two blob reads against the account's REST limit (measured:
+  // a 75 file commit made 156 reads), so the viewer asks for 25 files, not the SDK's 300.
+  const MAX_DIFF_FILES = 25;
+  const diff = useQuery(() => browser, (queries) =>
+    queries.commitDiff(namespace, repo, hash, { maxFiles: MAX_DIFF_FILES }),
+  );
 </script>
 
 <p>
@@ -36,13 +41,13 @@
     <code>{shortHash(diff.data.commit.hash)}</code>
   </p>
   <p>
-    {diff.data.stats.filesChanged} files changed,
+    {diff.data.stats.filesChanged} files shown,
     <span class="added">+{diff.data.stats.additions}</span>
     <span class="removed">−{diff.data.stats.deletions}</span>
   </p>
   {#if diff.data.truncated}
     <p class="notice">
-      This commit changed more than the viewer shows: {diff.data.omittedFiles} files are left out.
+      This commit changed more than the viewer shows: {diff.data.omittedFiles} more files are left out, and the counts above cover only the files shown.
     </p>
   {/if}
 

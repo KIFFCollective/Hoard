@@ -33,6 +33,13 @@ async function transportFor(location: Location) {
   return undefined;
 }
 
+// `fetch` refuses a relative URL when the page address carries a user name and password
+// (https://user:pass@host/browse), so the API address is built from the origin alone. The
+// browser still sends the cached sign-in because it is the same origin.
+function apiBaseUrl(location: Location): string {
+  return `${location.origin}${BROWSE_API_PATH}`;
+}
+
 let browser: Promise<ArtifactsBrowser> | undefined;
 
 // One store per page load: reads are shared between components and aborted when no
@@ -40,7 +47,9 @@ let browser: Promise<ArtifactsBrowser> | undefined;
 export function getArtifactsBrowser(): Promise<ArtifactsBrowser> {
   browser ??= (async () => {
     const transport = await transportFor(window.location);
-    const client = createArtifactsClient(transport ? { transport } : { baseUrl: BROWSE_API_PATH });
+    const client = createArtifactsClient(
+      transport ? { transport } : { baseUrl: apiBaseUrl(window.location) },
+    );
     return {
       client,
       store: createArtifactsStore({ client }),

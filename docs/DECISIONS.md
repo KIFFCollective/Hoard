@@ -728,3 +728,7 @@ Entries by period, for finding things quickly:
   deployment, so the README tells other deployers to change it. Not verified: the request
   body limit on the custom domain follows the `kiff.website` zone's plan (100 MB on Free
   and Pro, above the 64 MiB push limit), and the zone's plan has not been checked.
+- 2026-12-17: `/browse` real-account trial (FINDINGS): the diff view asks the SDK for at most
+  25 files (`MAX_DIFF_FILES`, default 300) because a 75 file commit cost 156 REST reads; the
+  header says "files shown" because the SDK's counts cover shown files only; the API base
+  URL is built from `location.origin` so a page address with credentials still works.
