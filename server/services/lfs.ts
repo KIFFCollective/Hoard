@@ -35,17 +35,17 @@ export interface LfsSettings {
   r2: R2Settings;
 }
 
-export interface BatchObject {
+interface BatchObject {
   oid: string;
   size: number;
 }
 
-export interface BatchRequest {
+interface BatchRequest {
   operation: "upload" | "download";
   objects: BatchObject[];
 }
 
-export interface RepoLocation {
+interface RepoLocation {
   namespace: string;
   repo: string;
 }
@@ -205,7 +205,7 @@ export function isBatchBodyTooLarge(contentLength: string | null): boolean {
 }
 
 // Told when a batch hands out at least one upload URL (garbage collection's upload marker).
-export type OnUpload = (location: RepoLocation) => void;
+type OnUpload = (location: RepoLocation) => void;
 
 // Calls the upload hook. The batch answer must not depend on it, so a throw is only logged.
 function notifyUpload(onUpload: OnUpload, location: RepoLocation): void {

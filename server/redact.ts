@@ -20,7 +20,7 @@ export function redactArtifactsTokens(text: string): string {
 
 // A short, stable fingerprint of a secret, so logs can show that two requests carried
 // the same credential without showing the credential. First 8 hex chars of SHA-256.
-export async function fingerprint(secret: string): Promise<string> {
+async function fingerprint(secret: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
   return [...new Uint8Array(digest).slice(0, 4)]
     .map((byte) => byte.toString(16).padStart(2, "0"))

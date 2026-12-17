@@ -1,0 +1,27 @@
+{
+  "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
+  "minimumVersion": "3.58.0",
+  "entry": [
+    "routes/**/*.ts",
+    "crons/**/*.ts",
+    "queues/**/*.ts",
+    "workflows/**/*.ts",
+    "middleware/**/*.ts",
+    "env.ts",
+    "db/schema.ts",
+    "void.config.ts"
+  ],
+  "supportEntry": ["scripts/**/*.{ts,mjs}"],
+  "ignoreExports": [
+    { "file": "routes/**/*.ts", "exports": ["*"] },
+    { "file": "crons/**/*.ts", "exports": ["*"] },
+    { "file": "workflows/**/*.ts", "exports": ["*"] },
+    { "file": "middleware/**/*.ts", "exports": ["*"] }
+  ],
+  "rules": { "dev-dependencies-in-production": "off" },
+  "baselines": {
+    "deadCode": "fallow-baselines/dead-code.json",
+    "dupes": "fallow-baselines/dupes.json",
+    "health": "fallow-baselines/health.json"
+  }
+}

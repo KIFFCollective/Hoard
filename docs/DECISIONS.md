@@ -689,3 +689,8 @@ Entries by period, for finding things quickly:
   for 30 days, not the 7 assumed on 2026-12-12 (FINDINGS, step 5 live run). No config
   changed: the storage this adds stays inside the included 1 GB-month, so 30 days is left
   as it is. A shorter `default_retention` remains possible if that changes.
+- 2026-12-16: Fallow (3.58.0, run with `npx`, not a dependency) gates CI as a ratchet using
+  committed baselines in `fallow-baselines/`: dead code, duplication and complexity fail
+  only when new. Fallow has no Void plugin, so the Void entry points are listed in
+  `.fallowrc.json`. `export` was dropped from symbols used only in their own file. See
+  `docs/FALLOW.md`.

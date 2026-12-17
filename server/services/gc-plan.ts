@@ -12,7 +12,7 @@ export const BATCH_SIZE = 100;
 
 // Workflows creates at most 100 instances a second, so batches are a second apart. A
 // batch refused for the rate would leave its repos out until next week.
-export const BATCH_PAUSE_MS = 1000;
+const BATCH_PAUSE_MS = 1000;
 
 // Cloudflare's error code for an instance ID that already exists.
 export const INSTANCE_EXISTS_CODE = 10405;
@@ -38,7 +38,7 @@ export interface GcPlanDeps {
   sleep(ms: number): Promise<void>;
 }
 
-export function runDate(now: Date): string {
+function runDate(now: Date): string {
   return now.toISOString().slice(0, 10);
 }
 

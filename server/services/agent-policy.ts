@@ -34,9 +34,9 @@ export const AGENT_DEFAULT_TOKEN_TTL = 24 * 60 * 60;
 export const AGENT_MAX_TOKEN_TTL = 7 * 24 * 60 * 60;
 // Repos created (or forked) in one namespace in the last 24 hours, by anyone, at which
 // agents may create no more.
-export const AGENT_DAILY_CREATE_CAP = 10;
+const AGENT_DAILY_CREATE_CAP = 10;
 // Active tokens on one repo at which an agent may mint no more.
-export const AGENT_ACTIVE_TOKEN_CAP = 5;
+const AGENT_ACTIVE_TOKEN_CAP = 5;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 

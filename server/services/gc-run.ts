@@ -48,7 +48,7 @@ export const READ_TOKEN_TTL_SECONDS = 10 * 60;
 // and records what it left (revisit_at).
 export const STEP_SWEEP_MS = 10 * 60 * 1000;
 
-export const SHORT_STEP = {
+const SHORT_STEP = {
   retries: { limit: 2, delay: "1 minute" },
   timeout: "2 minutes",
 } as const;
@@ -105,14 +105,14 @@ export interface GcRunDeps {
 }
 
 // The result of the first step. `due` is null when nothing changed.
-export type CheckResult = {
+type CheckResult = {
   due: DueReason | null;
   refsHash: string | null;
 };
 
 // The result of the second step: counts and times only, never oids (a step result is
 // limited to 1 MiB). Times are ISO strings because step results are stored.
-export type MarkResult = {
+type MarkResult = {
   kind: "marked" | "orphan";
   markedAt: string;
   revisitAt: string | null;
@@ -195,7 +195,7 @@ async function currentRefsHash(
 }
 
 // Step 1. Decides whether the repo needs a mark.
-export async function checkRepo(deps: GcRunDeps, params: GcRepoParams): Promise<CheckResult> {
+async function checkRepo(deps: GcRunDeps, params: GcRepoParams): Promise<CheckResult> {
   const { namespace, repo, orphan } = params;
   if (orphan) return { due: "orphan", refsHash: null };
 
@@ -223,7 +223,7 @@ async function bestEffort(name: string, what: string, write: () => Promise<void>
 }
 
 // Step 2. Marks and sweeps one repo. Throws when it cannot, so the step is retried.
-export async function markAndSweep(deps: GcRunDeps, params: GcRepoParams): Promise<MarkResult> {
+async function markAndSweep(deps: GcRunDeps, params: GcRepoParams): Promise<MarkResult> {
   const { namespace, repo } = params;
   const name = `${namespace}/${repo}`;
   await bestEffort(name, "state", () => deps.state.markStarted(namespace, repo, deps.now()));

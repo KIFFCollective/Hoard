@@ -58,20 +58,20 @@ export const DEFAULT_TOKEN_TTL = 30 * 24 * 60 * 60;
 
 // Repos per page of GET /admin/repos when the request does not say. The MCP plan uses the
 // same page size for agents (docs/roadmap/mcp.md, section 4).
-export const DEFAULT_REPO_PAGE_SIZE = 100;
+const DEFAULT_REPO_PAGE_SIZE = 100;
 
 // How many R2 objects one DELETE call moves to the trash at most. A Worker on the Paid plan
 // may make 10,000 subrequests per request (Workers limits page), and each object is one
 // copy and one DELETE, so this stays well under that. A repo with more objects needs the DELETE call repeated,
 // which is safe: deleting an already deleted repo succeeds (FINDINGS B7).
-export const MAX_OBJECT_DELETES_PER_CALL = 2000;
+const MAX_OBJECT_DELETES_PER_CALL = 2000;
 
 // How many R2 objects one fork or copy-from-parent call copies at most. Lower than the
 // delete cap because a copy takes longer than a delete (R2 copies the bytes: 3.4 s for
 // 100 MiB, FINDINGS B8) and the copies run one after another, so a call must end in
 // minutes, not hours. A repo with more objects needs copy-from-parent repeated with the
 // `start_after` cursor from the previous answer.
-export const MAX_OBJECT_COPIES_PER_CALL = 1000;
+const MAX_OBJECT_COPIES_PER_CALL = 1000;
 
 // --- responses -------------------------------------------------------------------------
 
@@ -181,7 +181,7 @@ export function parseScope(value: unknown): Scope | null {
 // The optional `template` field of POST /admin/repos: true (fork the template), false
 // (create a blank repo), or missing ("auto": the template if the namespace has one).
 // Returns null for any other value.
-export type TemplateChoice = "template" | "blank" | "auto";
+type TemplateChoice = "template" | "blank" | "auto";
 
 export function parseTemplateChoice(value: unknown): TemplateChoice | null {
   if (value === undefined) return "auto";
@@ -540,7 +540,7 @@ export function handleDeleteRepo(
   });
 }
 
-export interface ObjectTrashResult {
+interface ObjectTrashResult {
   objects_trashed: number;
   // Keys under the prefix that are not "<prefix><oid>". hoard never writes such keys, so
   // they are left alone and reported instead of guessed about.
@@ -612,7 +612,7 @@ export function parseStartAfter(value: unknown): string | null | undefined {
   return typeof value === "string" && isValidOid(value) ? value : undefined;
 }
 
-export interface ObjectCopyResult {
+interface ObjectCopyResult {
   objects_copied: number;
   // Objects listed under the parent that were gone by the time they were copied, most
   // likely moved to the trash by a sweep in between. They were unreferenced in the parent,

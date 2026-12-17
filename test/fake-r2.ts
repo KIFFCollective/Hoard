@@ -4,7 +4,7 @@
 
 import { vi } from "vite-plus/test";
 
-export interface FakeObject {
+interface FakeObject {
   size: number;
   lastModified: Date;
 }

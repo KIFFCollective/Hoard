@@ -1,0 +1,74 @@
+{
+  "kind": "health",
+  "finding_counts": {
+    "scripts/gc.ts": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "scripts/mcp-integration.ts": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 2
+      },
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 8
+      }
+    },
+    "scripts/secrets.mjs": {
+      "complexity_critical": {
+        "count": 2
+      },
+      "crap_critical": {
+        "count": 4
+      },
+      "crap_high": {
+        "count": 2
+      },
+      "crap_moderate": {
+        "count": 7
+      }
+    },
+    "server/services/admin.ts": {
+      "complexity_moderate": {
+        "count": 1
+      }
+    },
+    "server/services/gc.ts": {
+      "complexity_moderate": {
+        "count": 1
+      }
+    },
+    "test/fake-r2.ts": {
+      "complexity_high": {
+        "count": 1
+      },
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "test/mcp-repo.test.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    }
+  },
+  "runtime_coverage_findings": [],
+  "target_keys": [
+    "server/services/artifacts-api.ts:hidden coupling",
+    "test/admin.test.ts:hidden coupling",
+    "scripts/secrets.mjs:untested risk"
+  ],
+  "file_lines_categories": true
+}

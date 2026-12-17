@@ -56,7 +56,7 @@ export const MAX_MCP_BODY_BYTES = 64 * 1024;
 
 // Repos per list_repos page: the plan's page size, which is also the most an agent may
 // ask for (plan section 4).
-export const AGENT_REPO_PAGE_SIZE = 100;
+const AGENT_REPO_PAGE_SIZE = 100;
 
 // The names of the tools M3 offers. A test checks tools/list against this list, so a tool
 // cannot appear by accident.
@@ -173,7 +173,7 @@ const namespaceInput = z
   .describe("The hoard namespace, for example the team's namespace. Agents may use only some.");
 const repoInput = z.string().describe("The repo name inside the namespace.");
 
-export function createHoardMcpServer(
+function createHoardMcpServer(
   settings: AgentSettings,
   requestUrl: string,
   caller: Caller,
@@ -449,7 +449,7 @@ function checkWriteNames(namespace: string, name: string): void {
 }
 
 // At most this many repo lines are read per call: each one is an R2 read.
-export const MAX_REPORT_LINES = 200;
+const MAX_REPORT_LINES = 200;
 
 // The planner's summary and the namespace's per-repo lines from the last run. Only this
 // namespace's names leave here: the summary covers every namespace in the bucket.
@@ -513,7 +513,7 @@ function checkRepoInput(repo: string): void {
 }
 
 // What a tool call acted on, for the audit line.
-export interface Target {
+interface Target {
   namespace?: string;
   repo?: string;
 }
