@@ -52,7 +52,7 @@ export interface GcPlanReport {
 }
 
 // "unchanged" repos ended after the ref check, without a container.
-export type RepoReportResult = "marked" | "orphan" | "unchanged" | "failed";
+type RepoReportResult = "marked" | "orphan" | "unchanged" | "failed";
 
 export interface GcRepoReport {
   repo: string;

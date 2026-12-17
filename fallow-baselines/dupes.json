@@ -1,0 +1,27 @@
+{
+  "kind": "dupes",
+  "clone_groups": [
+    "scripts/b7-r2-probe.ts:9-17|scripts/b8-big-copy-probe.ts:9-17|scripts/b8-copy-probe.ts:11-19|scripts/b9-conditional-delete-probe.ts:10-18",
+    "scripts/b7-r2-probe.ts:9-18|scripts/b8-big-copy-probe.ts:9-19|scripts/b8-copy-probe.ts:11-20",
+    "server/services/presign.ts:245-250|server/services/presign.ts:261-266",
+    "scripts/secrets.mjs:308-312|scripts/secrets.mjs:340-344",
+    "scripts/b7-rest-probe.ts:10-19|scripts/m1-list-probe.ts:10-19",
+    "server/services/admin.ts:196-204|server/services/gc.ts:491-499"
+  ],
+  "clone_fingerprints": [
+    "dup:68ef8487:4",
+    "dup:cd9674d5:3",
+    "dup:771338da:2",
+    "dup:a2aa3004:2",
+    "dup:5c98023e:2",
+    "dup:231aadfc:2"
+  ],
+  "normalized_clone_fingerprints": [
+    "dup:69275257:4",
+    "dup:8d72aec6:3",
+    "dup:ef428b60:2",
+    "dup:84aea99c:2",
+    "dup:18ea5dfc:2",
+    "dup:d04c1524:2"
+  ]
+}

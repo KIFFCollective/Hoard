@@ -26,12 +26,12 @@ export function objectKey(namespace: string, repo: string, oid: string): string 
 
 // The S3 API URL of an object. Presigned URLs only work on this domain, not on custom
 // domains (SPEC 5.2).
-export function objectUrl(settings: R2Settings, key: string): URL {
+function objectUrl(settings: R2Settings, key: string): URL {
   return new URL(`${bucketUrl(settings)}/${key}`);
 }
 
 // The S3 API URL of the bucket itself, used for listing.
-export function bucketUrl(settings: R2Settings): string {
+function bucketUrl(settings: R2Settings): string {
   const accountId = checkAccountId(settings.accountId);
   const bucket = checkBucketName(settings.bucket);
   return `https://${accountId}.r2.cloudflarestorage.com/${bucket}`;
@@ -76,7 +76,7 @@ export function repoPrefix(namespace: string, repo: string): string {
   return `${namespace}/${repo}/`;
 }
 
-export interface ObjectListPage {
+interface ObjectListPage {
   keys: string[];
   // Pass to the next call to continue the listing; null when this was the last page.
   nextContinuationToken: string | null;
@@ -90,7 +90,7 @@ export interface ObjectEntry {
   lastModified: Date;
 }
 
-export interface ObjectEntryPage {
+interface ObjectEntryPage {
   entries: ObjectEntry[];
   // Only filled when a delimiter was given: the "folders" directly under the prefix.
   prefixes: string[];
@@ -106,7 +106,7 @@ function xmlValues(xml: string, tag: string): string[] {
   return values;
 }
 
-export interface ListOptions {
+interface ListOptions {
   continuationToken?: string | null;
   // A full key; the listing starts after it (FINDINGS B8).
   startAfter?: string | null;
@@ -242,7 +242,7 @@ export async function getJson(settings: R2Settings, key: string): Promise<unknow
 
 // Returns the stored size of an object in bytes, or null when it does not exist.
 // Any other answer from R2 throws, so callers never mistake an outage for "missing".
-export async function storedSize(settings: R2Settings, key: string): Promise<number | null> {
+async function storedSize(settings: R2Settings, key: string): Promise<number | null> {
   const response = await awsClient(settings).fetch(objectUrl(settings, key).toString(), {
     method: "HEAD",
   });

@@ -21,7 +21,7 @@ export interface MintedToken {
   expires_at: string;
 }
 
-export interface TokenInfo {
+interface TokenInfo {
   id: string;
   scope: Scope;
   state: "active" | "expired" | "revoked";
@@ -133,7 +133,7 @@ export interface RepoSummary {
   read_only: boolean;
 }
 
-export interface RepoPage {
+interface RepoPage {
   repos: RepoSummary[];
   // Pass to the next call to get the next page; null when there is none.
   cursor: string | null;
@@ -186,7 +186,7 @@ function toRepoSummary(repo: Record<string, unknown>): RepoSummary {
 
 // The parts of a repo's details hoard reads. `source` names the repo it was forked from as
 // "artifacts:<namespace>/<repo>", or is null for a repo that is not a fork (FINDINGS R7).
-export interface RepoInfo {
+interface RepoInfo {
   name: string;
   source: string | null;
 }
@@ -211,7 +211,7 @@ export async function getRepo(
 // A repo's details for people and agents to read: the list fields plus the default
 // branch. Artifacts' GET /repos/:name answers with the same fields as the list, and also
 // id, description, default_branch and remote (checked 2026-12-06, FINDINGS M7).
-export interface RepoDetails extends RepoSummary {
+interface RepoDetails extends RepoSummary {
   default_branch: string | null;
 }
 

@@ -11,7 +11,7 @@
 // Shorter secrets are refused outright, so a placeholder value cannot open the routes.
 export const MIN_ADMIN_TOKEN_LENGTH = 32;
 
-export type AdminAuth = "allowed" | "unauthenticated" | "misconfigured";
+type AdminAuth = "allowed" | "unauthenticated" | "misconfigured";
 
 async function sha256(text: string): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));

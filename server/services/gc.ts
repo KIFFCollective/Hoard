@@ -35,12 +35,12 @@ export interface GcSettings {
 // At most this many objects are moved per call. Each move is a HEAD, a copy and a delete
 // (3 subrequests) and the Worker allows 10,000 per request, with room left for the listing
 // (FINDINGS R8, "Cost and limits"). Big objects copy slowly, so callers may send less.
-export const MAX_MOVES_PER_CALL = 1000;
+const MAX_MOVES_PER_CALL = 1000;
 
 // A sweep stops moving objects this long after it listed the repo. The listing is what
 // says "old", and the batch's one-day margin (gc-policy.ts) only holds if no move uses a
 // listing that is hours old (FINDINGS R8, race 3).
-export const MAX_SWEEP_MS = 60 * 60 * 1000;
+const MAX_SWEEP_MS = 60 * 60 * 1000;
 
 // A sweep refuses a reference list made longer ago than this (gc-scale.md, section 6.1).
 // The batch's one-day margin only covers a push that lands within a day of the mark that
@@ -49,17 +49,17 @@ export const MAX_SWEEP_MS = 60 * 60 * 1000;
 export const MAX_MARK_AGE_MS = 60 * 60 * 1000;
 
 // Upper bound on the reference list a call accepts, to bound memory and body size.
-export const MAX_REFERENCED_OIDS = 500_000;
+const MAX_REFERENCED_OIDS = 500_000;
 
 export type GcMode = "report" | "sweep";
 
-export interface Candidate {
+interface Candidate {
   oid: string;
   size: number;
   lastModified: Date;
 }
 
-export interface Selection {
+interface Selection {
   candidates: Candidate[];
   referenced: number;
   young: number;
@@ -141,7 +141,7 @@ export function selectCandidates(
 }
 
 // Lists every object under a repo's prefix (a page is at most 1,000).
-export async function listAllEntries(r2: R2Settings, prefix: string): Promise<ObjectEntry[]> {
+async function listAllEntries(r2: R2Settings, prefix: string): Promise<ObjectEntry[]> {
   const entries: ObjectEntry[] = [];
   let continuationToken: string | null = null;
   do {
@@ -154,7 +154,7 @@ export async function listAllEntries(r2: R2Settings, prefix: string): Promise<Ob
 
 // --- sweeping ------------------------------------------------------------------------
 
-export interface SweepOptions {
+interface SweepOptions {
   mode: GcMode;
   graceMs: number;
   now?: () => Date;
@@ -409,7 +409,7 @@ export async function discoverRepos(
 
 // Stops a list that never ends (a cursor that keeps coming back) from running forever:
 // 1,000 pages of 200 is 200,000 repos, far more than one namespace is expected to hold.
-export const MAX_REPO_LIST_PAGES = 1000;
+const MAX_REPO_LIST_PAGES = 1000;
 
 // Every repo name in a namespace, through Artifacts' paged list. Throws when a page fails
 // or the list does not end within MAX_REPO_LIST_PAGES, because a partial list would make

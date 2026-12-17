@@ -175,7 +175,7 @@ async function isOwnSecret(settings: RepoMcpSettings, token: string): Promise<bo
 
 // --- the tools -------------------------------------------------------------------------
 
-export function createRepoMcpServer(
+function createRepoMcpServer(
   settings: RepoMcpSettings,
   namespace: string,
   repo: string,
@@ -258,7 +258,7 @@ function ownTokenExpiry(authorization: string): string | null {
   return seconds === null ? null : new Date(seconds * 1000).toISOString();
 }
 
-export interface LfsUsage {
+interface LfsUsage {
   files: number;
   bytes: number;
   complete: boolean;

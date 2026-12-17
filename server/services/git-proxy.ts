@@ -21,7 +21,7 @@ const FORWARDED_REQUEST_HEADERS = [
   "user-agent",
 ];
 
-export interface GitPath {
+interface GitPath {
   namespace: string;
   repo: string;
   endpoint: string;
@@ -57,7 +57,7 @@ export function forwardedRequestHeaders(incoming: Headers): Headers {
 
 // The 401 for an expired token. `WWW-Authenticate` is what makes git treat it as a
 // credential problem.
-export function expiredTokenResponse(): Response {
+function expiredTokenResponse(): Response {
   return new Response("Token expired. Ask your operator for a new token.\n", {
     status: 401,
     headers: {

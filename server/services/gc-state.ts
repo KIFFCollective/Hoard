@@ -115,7 +115,7 @@ export interface PlannedRepo extends RepoPrefix {
   due: DueReason | null;
 }
 
-export interface RunPlan {
+interface RunPlan {
   // Due repos, oldest mark first, at most `cap` of them.
   due: PlannedRepo[];
   // Due repos past the cap; a later run takes them.
