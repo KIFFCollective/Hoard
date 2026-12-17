@@ -7,6 +7,7 @@
     "queues/**/*.ts",
     "workflows/**/*.ts",
     "middleware/**/*.ts",
+    "pages/**/*.{ts,svelte}",
     "env.ts",
     "db/schema.ts",
     "void.config.ts"

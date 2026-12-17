@@ -15,6 +15,11 @@ before deploys and new resources. Finished work is recorded in the roadmaps,
   manage Workers routes and DNS on the `kiff.website` zone). Afterwards give users the new
   remote (`git remote set-url`), set `credential.https://hoard.kiff.website.useHttpPath
   true` if they use several repos, and check the zone's plan for the request body limit.
+- **[Agent] Lift the `minimumReleaseAgeExclude` for `@cloudflare/artifacts@0.1.0`** in
+  `pnpm-workspace.yaml` once the release passes the age gate, and unpin `@void/svelte` when
+  void is upgraded (DECISIONS 2026-12-17).
+- **[Operator] Review the `/browse` prototype** and run it once against a real account
+  (only the mock path and the handler tests were exercised). Decide on Cloudflare Access.
 - **[Operator] Read the first garbage collection report** before turning sweeping on.
   The manual dry run of 2026-12-06 found 1 candidate (a 3 byte test object in
   `test/test`, FINDINGS B9). The first scheduled run is Sunday 2026-12-13 03:00 UTC,

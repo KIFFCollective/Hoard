@@ -689,6 +689,25 @@ Entries by period, for finding things quickly:
   for 30 days, not the 7 assumed on 2026-12-12 (FINDINGS, step 5 live run). No config
   changed: the storage this adds stays inside the included 1 GB-month, so 30 days is left
   as it is. A shorter `default_retention` remains possible if that changes.
+- 2026-12-17: Prototype read-only repository browser (`/browse`), branch
+  `prime/prototype-task-hoard`. Calls made, each open to veto:
+  - New dependencies: `@cloudflare/artifacts ^0.1.0` (asked for), plus `svelte ^5.61.1` and
+    `@void/svelte` pinned to `1.14.0`, exact because it must match `void` 1.14.0 (1.18.0
+    needs void 1.18.0). Lift the pin when void is upgraded.
+  - `minimumReleaseAgeExclude` for `@cloudflare/artifacts@0.1.0` only: it was published the
+    same day and pnpm otherwise resolved the empty `0.0.0` stub. Lift once the release is old
+    enough (TODO).
+  - Auth reuses `ADMIN_TOKEN` through the browser's Basic dialog (password is the token),
+    converted to Bearer so `checkAdminAuth` stays the only comparison. No per-person identity.
+  - `allowAccountRoutes: true` so the namespace list works (the admin token already reaches
+    all namespaces). The `authorize` map is spelled out per resource; all writes are `false`.
+  - Pages are client-only (`ssr = false`); loaders only parse the URL. State lives in the
+    query string (`ref`, `path`, `file=1`, `tab`, `commit`).
+  - Limits: 1 MB file preview, 30 commits per page, first 100 repos without paging, one
+    folder per tree read (no `lastChanges`, to spare the rate limit).
+  - `?mock` works in dev only, kept in sessionStorage for the tab.
+  - `client/env.d.ts` is hand-written (vite/client types are not available). tsconfig
+    `include` gained `client` and `middleware`. `pages/**` is a fallow entry.
 - 2026-12-16: Fallow (3.58.0, run with `npx`, not a dependency) gates CI as a ratchet using
   committed baselines in `fallow-baselines/`: dead code, duplication and complexity fail
   only when new. Fallow has no Void plugin, so the Void entry points are listed in

@@ -806,6 +806,33 @@ LFS and a standalone LFS server is in `docs/FINDINGS.md`, section G1.
   refusals but not grant access. `scripts/b2-integration.sh` includes a check for this
   behavior; run it after Artifacts changes.
 
+## Repository browser (prototype)
+
+`/browse` is a read-only web view of the Artifacts repos: repo list, branch and tag
+picker, file tree, text file viewer, commit log and commit diff. It is built with Svelte 5
+and `@cloudflare/artifacts` (the framework-free `/store` entry; no React).
+
+```mermaid
+flowchart LR
+  B[Browser /browse] -->|"GET /api/artifacts/... (Basic or Bearer ADMIN_TOKEN)"| W[Hoard Worker]
+  W -->|checkAdminAuth, read-only authorize map| H[createArtifactsHandler]
+  H -->|"Artifacts REST API, ARTIFACTS_API_TOKEN"| A[Cloudflare Artifacts]
+```
+
+- **Auth:** the pages and `/api/artifacts` answer 401 with a Basic challenge. Type any user
+  name and `ADMIN_TOKEN` as the password; the browser resends it on same-origin requests.
+  Scripts can send `Authorization: Bearer <ADMIN_TOKEN>`. The comparison stays in
+  `checkAdminAuth`. The Artifacts token never reaches the browser. One shared secret means
+  no per-person identity; Cloudflare Access is the better later option.
+- **Read-only:** the handler's `authorize` map allows only GET reads. Every write, token,
+  fork and import rule is `false` (tested in `test/browse.test.ts`).
+- **Try it with no account:** run `pnpm run dev` and open `/browse?mock`. In dev only, this
+  swaps in the SDK's sample data (`@cloudflare/artifacts/mock`). Production builds leave it out.
+- **Cost:** every view is Artifacts REST reads, which count against the account limit of
+  about 1,200 requests per 5 minutes. The tree is read one folder at a time, and files over
+  1 MB, binary files and large diffs show a notice instead of content.
+- The SDK is 0.1.0 and its API is unstable; the version is a caret range.
+
 ## Development
 
 ```

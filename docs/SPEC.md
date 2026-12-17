@@ -57,7 +57,8 @@ Theme words stay in docs. Code uses plain names.
 
 - Emulating or reimplementing the Git protocol. Artifacts is already real Git, and
   hoard only supplies the LFS side plus a passthrough.
-- Any web UI or dashboard.
+- A web UI beyond the read-only repository browser under `/browse` (prototype, see
+  README "Repository browser"). No writes from the browser.
 - Multi-tenant billing or user management beyond the chosen token scheme.
 - Self-service for untrusted users. The audience is a small trusted team; repo
   management (v2 admin routes) is for the operator only (decided 2026-11-07).
@@ -111,7 +112,9 @@ R2. Accepted for the experiment, and accepted again at G1 (FINDINGS G1).
 
 Core stack is KIFF Full Stack Cloudflare (`docs/TECH_STACK.md`). Project choices:
 
-- Void native app with `routes/` only. No `pages/`, no Svelte, no client code.
+- Void native app. `routes/` hold every API. The only `pages/` are the prototype
+  read-only browser under `/browse` (Svelte 5 through `@void/svelte`, client-only), with its
+  code in `client/`. No other client code.
 - D1 only for garbage collection state (`docs/roadmap/gc-scale.md`). The R5 auth decision
   (forward and validate the caller's token) needs no database.
 - R2 for LFS objects. Presigned URLs are signed with `aws4fetch` against the S3 API
@@ -122,7 +125,7 @@ Core stack is KIFF Full Stack Cloudflare (`docs/TECH_STACK.md`). Project choices
   because Void cannot deploy it yet.
 - Workers Paid plan, because Artifacts requires it. This breaks TECH_STACK principle 8
   (free tier); recorded in `docs/DECISIONS.md`.
-- Not taken from the stack template: Svelte pages and `@void/svelte`, `zod`, and
+- Not taken from the stack template: `zod`, and
   varlock for local values. Local development reads a plain root `.env` that holds real
   R2 and Artifacts credentials (README); production values come from Infisical
   (TECH_STACK module 8.8, DECISIONS 2026-12-03).

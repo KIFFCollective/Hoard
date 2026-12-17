@@ -13,3 +13,8 @@ allowBuilds:
   sharp: true
   workerd: true
   better-sqlite3: false
+
+# @cloudflare/artifacts 0.1.0 was published on 2026-12-17, inside the release age window.
+# Held out only for that exact version; see docs/DECISIONS.md and the [Agent] item in docs/TODO.md.
+minimumReleaseAgeExclude:
+  - "@cloudflare/artifacts@0.1.0"
