@@ -25,7 +25,7 @@ padding-top:1.25rem;padding-bottom:1.25rem;border-bottom:1px solid var(--line)}
 header strong{font-size:1.125rem;letter-spacing:.01em}
 nav{display:flex;gap:1.25rem;flex-wrap:wrap}
 h1{font-size:clamp(1.75rem,5vw,2.4rem);line-height:1.2;margin:2.5rem 0 1rem}
-h2{font-size:1.4rem;line-height:1.3;margin:3rem 0 .75rem}
+h2{font-size:1.4rem;line-height:1.3;margin:1.5rem 0 .75rem}
 h3{font-size:1.05rem;margin:1.5rem 0 .25rem}
 p,ul,ol{margin:.75rem 0}
 li{margin:.35rem 0}
@@ -35,7 +35,7 @@ padding:.75rem 1rem;border-radius:4px;margin:1.5rem 0}
 code{font:.9em var(--mono);background:var(--code);padding:.1em .35em;border-radius:3px}
 pre{background:var(--code);padding:1rem;border-radius:4px;overflow-x:auto;font:.875rem/1.5 var(--mono);margin:.75rem 0}
 pre code{background:none;padding:0}
-.cols{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr))}
+.cols{display:grid;gap:.5rem;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr))}
 .box{border:1px solid var(--line);background:var(--card);border-radius:6px;padding:.25rem 1rem 1rem}
 .box h3{margin-top:.75rem}
 .tag{font:.75rem var(--mono);text-transform:uppercase;letter-spacing:.06em}
@@ -50,7 +50,7 @@ figcaption{color:var(--muted);font-size:.9rem;margin-top:.5rem}
 .ah{fill:var(--muted)}
 details{border-top:1px solid var(--line);padding:.5rem 0}
 summary{cursor:pointer;font-weight:600}
-footer{border-top:1px solid var(--line);margin-top:3rem;padding-top:1.25rem;padding-bottom:2.5rem;
+footer{border-top:1px solid var(--line);margin-top:1.5rem;padding-top:1.25rem;padding-bottom:2.5rem;
 color:var(--muted);font-size:.9rem}
 `;
 
