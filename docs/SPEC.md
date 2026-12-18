@@ -57,8 +57,11 @@ Theme words stay in docs. Code uses plain names.
 
 - Emulating or reimplementing the Git protocol. Artifacts is already real Git, and
   hoard only supplies the LFS side plus a passthrough.
-- A web UI beyond the read-only repository browser under `/browse` (prototype, see
-  README "Repository browser"). No writes from the browser.
+- A web UI in hoard core. Core has no pages, no Svelte and no client code. The one
+  exception is the optional, read-only repository browser under `/browse` (prototype,
+  README "Repository browser"): it is separate code in `client/` and `pages/`, never
+  writes, and can be removed without touching any API route. The landing page at `/` is
+  plain server-rendered HTML, not a Svelte page.
 - Multi-tenant billing or user management beyond the chosen token scheme.
 - Self-service for untrusted users. The audience is a small trusted team; repo
   management (v2 admin routes) is for the operator only (decided 2026-11-07).
@@ -112,9 +115,12 @@ R2. Accepted for the experiment, and accepted again at G1 (FINDINGS G1).
 
 Core stack is KIFF Full Stack Cloudflare (`docs/TECH_STACK.md`). Project choices:
 
-- Void native app. `routes/` hold every API. The only `pages/` are the prototype
-  read-only browser under `/browse` (Svelte 5 through `@void/svelte`, client-only), with its
-  code in `client/`. No other client code.
+- Void native app. Core is `routes/` and `server/` only: no `pages/`, no Svelte, no client
+  code. Carve-out, only while the `/browse` prototype stays: its Svelte 5 pages
+  (`@void/svelte`, client-only) live in `pages/browse/` and `client/`, and its API in
+  `routes/api/artifacts/`. Nothing in core imports them. Deleting those paths and the two
+  Svelte dependencies returns hoard to the core stack. Open for the maintainer
+  (DECISIONS 2026-12-17).
 - D1 only for garbage collection state (`docs/roadmap/gc-scale.md`). The R5 auth decision
   (forward and validate the caller's token) needs no database.
 - R2 for LFS objects. Presigned URLs are signed with `aws4fetch` against the S3 API
