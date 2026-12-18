@@ -103,7 +103,7 @@ pnpm exec void secret put R2_SECRET_ACCESS_KEY
 pnpm exec void secret put ARTIFACTS_API_TOKEN
 pnpm exec void secret put ADMIN_TOKEN   # openssl rand -hex 32
 pnpm exec void secret put GC_TOKEN      # a different openssl rand -hex 32</code></pre></li>
-<li>Deploy: <code>pnpm exec void deploy</code>. With <code>routes: []</code>, your copy is served at <code>https://hoard.&lt;your-subdomain&gt;.workers.dev</code>.</li>
+<li>Deploy: <code>pnpm exec void deploy</code>. The first deploy adds the cleanup job's Durable Object class, which a normal deploy refuses; if it does, run <code>pnpm exec void deploy --platform cloudflare --atomic</code> once. With <code>routes: []</code>, your copy is served at <code>https://hoard.&lt;your-subdomain&gt;.workers.dev</code>.</li>
 <li>Create a namespace, then a repo through the admin route. The answer holds the clone URL and a write token, shown once.</li>
 <li>Give the user the URL and token. They run <code>git lfs install</code> once, clone, and work as usual.</li>
 </ol>

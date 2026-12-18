@@ -140,7 +140,7 @@ File contents never pass through the Worker.
    missing or shorter than 32 characters, and the garbage collection routes do the same
    for `GC_TOKEN`.
 
-   Optional, for agents (the MCP route, still being built: `docs/roadmap/mcp.md`): two
+   Optional, for agents (the MCP route, see "Agents (MCP)" and `docs/roadmap/mcp.md`): two
    more values. Both default to empty, which keeps agents out.
 
    ```
