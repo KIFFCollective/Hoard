@@ -16,7 +16,7 @@
 // in git credential files inside a temporary folder that is removed at the end.
 //
 //   PROXY=http://localhost:5173 node --env-file=.env scripts/mcp-integration.ts
-//   PROXY=https://hoard.<subdomain>.workers.dev SECRETS=infisical \
+//   PROXY=https://hoard.kiff.website SECRETS=infisical \
 //     node --env-file=.env scripts/mcp-integration.ts
 //
 // Settings (environment):

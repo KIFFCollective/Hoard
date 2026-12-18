@@ -2,7 +2,7 @@
 # R6 smoke test: a repo seeded by scripts/create-repo.sh makes LFS work with plain git
 # (no `git lfs track`). Manual only, never run in CI.
 #
-#   REPO=lfsx-test-seed TOKEN_FILE=<path> PROXY=https://hoard.<subdomain>.workers.dev \
+#   REPO=lfsx-test-seed TOKEN_FILE=<path> PROXY=https://hoard.kiff.website \
 #     bash scripts/r6-smoke.sh
 
 set -u

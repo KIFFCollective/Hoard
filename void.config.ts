@@ -18,7 +18,12 @@ export default defineConfig({
     // Change these here, never in the dashboard, so Void's record matches Cloudflare.
     workers_dev: true,
     preview_urls: false,
-    routes: [],
+    // The maintainer's public hostname, on a zone in their Cloudflare account. It also
+    // serves the landing page at "/". Deploying your own copy? Use a hostname on your own
+    // zone, or make this `routes: []` to use the workers.dev address only (README, "Deploy
+    // hoard"). workers.dev stays on, so remotes and credentials made on the old host keep
+    // working (DECISIONS 2026-12-17).
+    routes: [{ pattern: "hoard.kiff.website", custom_domain: true }],
     // The per-repo garbage collection Workflow (workflows/gc-repo.ts). The limit is the
     // only cap on how many containers run at once (FINDINGS R9, V3), and a deploy without
     // it removes it. Finished instances are kept for the account's default retention.

@@ -694,3 +694,18 @@ Entries by period, for finding things quickly:
   only when new. Fallow has no Void plugin, so the Void entry points are listed in
   `.fallowrc.json`. `export` was dropped from symbols used only in their own file. See
   `docs/FALLOW.md`.
+- 2026-12-17: The maintainer's deployment is to be served at `https://hoard.kiff.website`:
+  a Cloudflare Custom Domain in `void.config.ts` (`cloudflare.routes`). workers.dev stays
+  on, so remotes, stored credentials and MCP configs made on the old host keep working;
+  nothing in hoard builds its own address except `hoardRemote`, which follows the request's
+  host, so remotes in admin answers match the host the call was made on. The root route
+  `/` now serves a static landing page (`routes/index.ts`, `server/services/landing.ts`):
+  no script, no cookies, no analytics, a locked-down CSP. It is plain server-rendered HTML
+  and not a Svelte page, because SPEC section 4 says no pages, no Svelte and no client
+  code, and Svelte would add `svelte` and `@void/svelte` (open question for the maintainer).
+  Nothing else changed: hoard has no sign-in, and the admin, GC, MCP and Git routes keep
+  their own bearer tokens, none of which `/` touches. Presigned R2 URLs stay on the S3 API
+  domain, so LFS transfers do not move. The route makes the file specific to one
+  deployment, so the README tells other deployers to change it. Not verified: the request
+  body limit on the custom domain follows the `kiff.website` zone's plan (100 MB on Free
+  and Pro, above the 64 MiB push limit), and the zone's plan has not been checked.

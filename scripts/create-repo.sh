@@ -12,7 +12,7 @@
 #               The token is never printed.
 #   NAMESPACE   Artifacts namespace (default: ARTIFACTS_NAMESPACE from .env).
 #   TTL         token lifetime in seconds (default 2592000, 30 days; maximum 31536000).
-#   PROXY       hoard's base URL, for example https://hoard.<subdomain>.workers.dev. When
+#   PROXY       hoard's base URL, for example https://hoard.kiff.website. When
 #               set, the seed commit is pushed through hoard and the printed remote is
 #               the hoard URL. Otherwise it is pushed to Artifacts directly.
 #

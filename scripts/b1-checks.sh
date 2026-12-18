@@ -3,7 +3,7 @@
 # Manual only, never run in CI. Needs .env (write token in ARTIFACTS_TOKEN) and wrangler
 # logged in (it mints one 10 minute read token, never printed).
 #
-#   PROXY=https://hoard.<subdomain>.workers.dev EXISTING_OID=<oid> EXISTING_SIZE=<bytes> \
+#   PROXY=https://hoard.kiff.website EXISTING_OID=<oid> EXISTING_SIZE=<bytes> \
 #     bash scripts/b1-checks.sh
 #
 # EXISTING_OID must be an object already stored for the repo in .env.

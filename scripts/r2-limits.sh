@@ -4,7 +4,7 @@
 # token. Accepted probes add up to about 32 MiB each to the repo in .env.
 #
 #   bash scripts/r2-limits.sh
-#   PROXY=https://hoard.<subdomain>.workers.dev bash scripts/r2-limits.sh   # also via proxy
+#   PROXY=https://hoard.kiff.website bash scripts/r2-limits.sh   # also via proxy
 
 set -u
 

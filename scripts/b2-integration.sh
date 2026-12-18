@@ -6,7 +6,7 @@
 # Also creates a blank repo (`"template": false`) and checks it has no parent.
 # Deletes the repos and their R2 objects through the admin route at the end unless KEEP=1.
 #
-#   PROXY=https://hoard.<subdomain>.workers.dev bash scripts/b2-integration.sh
+#   PROXY=https://hoard.kiff.website bash scripts/b2-integration.sh
 #
 # Needs .env (ACCOUNT_ID, ARTIFACTS_NAMESPACE, ARTIFACTS_API_TOKEN, R2_*, and ADMIN_TOKEN with the same value
 # as the hoard under test) and the namespace's template repo (README, "Admin routes").

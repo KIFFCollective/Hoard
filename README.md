@@ -109,7 +109,12 @@ File contents never pass through the Worker.
    pnpm install
    ```
 
-2. Connect the project to your Cloudflare account. This signs you in through the
+2. Before the first deploy, open `void.config.ts`. `cloudflare.routes` names the
+   maintainer's hostname, `hoard.kiff.website`, which your account cannot use. Set it to
+   `routes: []` to use your workers.dev address, or put a hostname from a zone in your own
+   account there. The examples below use the maintainer's host; replace it with yours.
+
+   Connect the project to your Cloudflare account. This signs you in through the
    browser and saves the account in `void.config.ts`.
 
    ```
@@ -159,7 +164,8 @@ File contents never pass through the Worker.
    container adds one) is refused by the normal deploy. Run
    `pnpm exec void deploy --platform cloudflare --atomic` once in that case.
 
-   hoard is then served at `https://hoard.<your-subdomain>.workers.dev`.
+   hoard is then served at `https://hoard.<your-subdomain>.workers.dev`, and its
+   landing page is the root route (`/`).
    `void.config.ts` sets `cloudflare.workers_dev: true`. Without it the workers.dev URL
    stays off and every request gets Cloudflare error 1042.
 
@@ -173,7 +179,7 @@ Operators manage repos through hoard's `/admin/` routes. Every call needs
 never works on the Git and LFS routes. The examples use these shell variables:
 
 ```
-HOARD=https://hoard.<your-subdomain>.workers.dev
+HOARD=https://hoard.kiff.website
 ADMIN="Authorization: Bearer <ADMIN_TOKEN>"
 ```
 
@@ -230,7 +236,7 @@ the token over a safe channel. The token is their credential for both Git and LF
 
 ```
 { "namespace": "<namespace>", "name": "cheese",
-  "remote": "https://hoard.<your-subdomain>.workers.dev/git/<namespace>/cheese.git",
+  "remote": "https://hoard.kiff.website/git/<namespace>/cheese.git",
   "created_from": "template",
   "token": "art_v2_...?expires=...", "token_id": "...", "scope": "write",
   "expires_at": "..." }
@@ -350,7 +356,7 @@ collection also finds them).
 
 ```
 TOKEN_FILE=~/private/cheese.token \
-PROXY=https://hoard.<your-subdomain>.workers.dev \
+PROXY=https://hoard.kiff.website \
 NAMESPACE=<namespace> \
 bash scripts/create-repo.sh cheese
 ```
@@ -646,7 +652,7 @@ when it starts, so the file holds no secret and can be committed:
   "mcpServers": {
     "hoard": {
       "type": "http",
-      "url": "https://hoard.<your-subdomain>.workers.dev/mcp",
+      "url": "https://hoard.kiff.website/mcp",
       "headers": {
         "Authorization": "Bearer ${HOARD_AGENT_TOKEN}",
         "X-Hoard-Agent": "claude-code"
@@ -723,7 +729,7 @@ For Claude Code, with the repo token in `HOARD_REPO_TOKEN`:
   "mcpServers": {
     "hoard-repo": {
       "type": "http",
-      "url": "https://hoard.<your-subdomain>.workers.dev/mcp/<namespace>/<repo>",
+      "url": "https://hoard.kiff.website/mcp/<namespace>/<repo>",
       "headers": { "Authorization": "Bearer ${HOARD_REPO_TOKEN}" }
     }
   }
@@ -816,7 +822,7 @@ Manual end-to-end scripts in `scripts/` use real `git` and `git-lfs` and are nev
 in CI. The main one is the integration test, which creates and deletes its own repo:
 
 ```
-PROXY=https://hoard.<your-subdomain>.workers.dev bash scripts/b2-integration.sh
+PROXY=https://hoard.kiff.website bash scripts/b2-integration.sh
 ```
 
 Project documents are in `docs/`: `SPEC.md` (design), `roadmap/` (milestones for v1 and
