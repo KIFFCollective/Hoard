@@ -10,7 +10,7 @@
 #   C. N `git clone` straight from Artifacts, as a reference for a real pull.
 #
 # Usage:
-#   PROXY=https://hoard.<subdomain>.workers.dev bash scripts/b5-probe.sh
+#   PROXY=https://hoard.kiff.website bash scripts/b5-probe.sh
 #
 # Mints one read token (10 minutes) with wrangler. The token is never printed or saved.
 # Creates no repo and changes nothing in R2.

@@ -5,7 +5,7 @@
 # to the repo in .env.
 #
 #   PROXY=http://localhost:5199 bash scripts/r3-smoke.sh
-#   PROXY=https://hoard.<subdomain>.workers.dev bash scripts/r3-smoke.sh
+#   PROXY=https://hoard.kiff.website bash scripts/r3-smoke.sh
 #
 # Every line of output goes through `redact`, so the log can be quoted in
 # docs/FINDINGS.md. Credentials only ever live in a temporary folder that is

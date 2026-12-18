@@ -2,7 +2,7 @@
 // started by hand. Useful for a dry run before turning sweeping on, and for one repo after
 // an incident.
 //
-//   PROXY=https://hoard.<subdomain>.workers.dev \
+//   PROXY=https://hoard.kiff.website \
 //     node --env-file=.env scripts/gc.ts [options]
 //
 // Default: a DRY RUN. It prints what a sweep would move to .trash/ and changes nothing.

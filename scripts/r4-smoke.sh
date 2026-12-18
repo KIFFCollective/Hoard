@@ -5,7 +5,7 @@
 # the Artifacts repo in .env and writes objects to the R2 bucket in .env.
 #
 #   PROXY=http://localhost:5199 bash scripts/r4-smoke.sh
-#   PROXY=https://hoard.<subdomain>.workers.dev bash scripts/r4-smoke.sh
+#   PROXY=https://hoard.kiff.website bash scripts/r4-smoke.sh
 #
 # BIG_MB sets the size of the large file (default 100).
 

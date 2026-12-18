@@ -10,6 +10,11 @@ Garbage collection (B9) was deployed on 2026-12-06 in report mode (FINDINGS B9).
 before deploys and new resources. Finished work is recorded in the roadmaps,
 `docs/DECISIONS.md` and `docs/FINDINGS.md`, not here.
 
+- **[Operator] Serve `hoard.kiff.website`** (DECISIONS 2026-12-17): merge the landing page
+  PR, then `pnpm run deploy` creates the Custom Domain (the deploy credential needs to
+  manage Workers routes and DNS on the `kiff.website` zone). Afterwards give users the new
+  remote (`git remote set-url`), set `credential.https://hoard.kiff.website.useHttpPath
+  true` if they use several repos, and check the zone's plan for the request body limit.
 - **[Operator] Read the first garbage collection report** before turning sweeping on.
   The manual dry run of 2026-12-06 found 1 candidate (a 3 byte test object in
   `test/test`, FINDINGS B9). The first scheduled run is Sunday 2026-12-13 03:00 UTC,
@@ -41,7 +46,7 @@ before deploys and new resources. Finished work is recorded in the roadmaps,
   `gc_last_report` answers, and the Containers cost in the dashboard. The Worker storing a
   ref hash itself can only be checked once `GC_MODE` is `sweep` (FINDINGS, step 5 live run).
 - **[Agent] Rerun `scripts/b9-integration.sh` against production** when convenient
-  (`PROXY=https://hoard.<subdomain>.workers.dev`). `.env` has the production `GC_TOKEN`
+  (`PROXY=https://hoard.kiff.website`). `.env` has the production `GC_TOKEN`
   and `ADMIN_TOKEN`. The integration scripts read `ADMIN_TOKEN` from `.env`, so `.env`
   must hold the same value as the hoard under test.
 - **[Agent] Revisit the dev workaround** in `void.config.ts` (sandbox and `crons/` hidden
