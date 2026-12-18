@@ -11,5 +11,16 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "include": ["routes", "server", "test", "scripts", "crons", "workflows", "db", "*.ts"]
+  "include": [
+    "routes",
+    "server",
+    "client",
+    "middleware",
+    "test",
+    "scripts",
+    "crons",
+    "workflows",
+    "db",
+    "*.ts"
+  ]
 }

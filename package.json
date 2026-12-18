@@ -24,8 +24,11 @@
     "secrets": "node scripts/secrets.mjs"
   },
   "dependencies": {
+    "@cloudflare/artifacts": "^0.1.0",
     "@modelcontextprotocol/server": "^2.4.0",
+    "@void/svelte": "1.14.0",
     "aws4fetch": "^1.0.20",
+    "svelte": "^5.61.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {

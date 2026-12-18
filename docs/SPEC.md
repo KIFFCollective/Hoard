@@ -57,7 +57,11 @@ Theme words stay in docs. Code uses plain names.
 
 - Emulating or reimplementing the Git protocol. Artifacts is already real Git, and
   hoard only supplies the LFS side plus a passthrough.
-- Any web UI or dashboard.
+- A web UI in hoard core. Core has no pages, no Svelte and no client code. The one
+  exception is the optional, read-only repository browser under `/browse` (prototype,
+  README "Repository browser"): it is separate code in `client/` and `pages/`, never
+  writes, and can be removed without touching any API route. The landing page at `/` is
+  plain server-rendered HTML, not a Svelte page.
 - Multi-tenant billing or user management beyond the chosen token scheme.
 - Self-service for untrusted users. The audience is a small trusted team; repo
   management (v2 admin routes) is for the operator only (decided 2026-11-07).
@@ -111,7 +115,12 @@ R2. Accepted for the experiment, and accepted again at G1 (FINDINGS G1).
 
 Core stack is KIFF Full Stack Cloudflare (`docs/TECH_STACK.md`). Project choices:
 
-- Void native app with `routes/` only. No `pages/`, no Svelte, no client code.
+- Void native app. Core is `routes/` and `server/` only: no `pages/`, no Svelte, no client
+  code. Carve-out, only while the `/browse` prototype stays: its Svelte 5 pages
+  (`@void/svelte`, client-only) live in `pages/browse/` and `client/`, and its API in
+  `routes/api/artifacts/`. Nothing in core imports them. Deleting those paths and the two
+  Svelte dependencies returns hoard to the core stack. Open for the maintainer
+  (DECISIONS 2026-12-17).
 - D1 only for garbage collection state (`docs/roadmap/gc-scale.md`). The R5 auth decision
   (forward and validate the caller's token) needs no database.
 - R2 for LFS objects. Presigned URLs are signed with `aws4fetch` against the S3 API
@@ -122,7 +131,7 @@ Core stack is KIFF Full Stack Cloudflare (`docs/TECH_STACK.md`). Project choices
   because Void cannot deploy it yet.
 - Workers Paid plan, because Artifacts requires it. This breaks TECH_STACK principle 8
   (free tier); recorded in `docs/DECISIONS.md`.
-- Not taken from the stack template: Svelte pages and `@void/svelte`, `zod`, and
+- Not taken from the stack template: `zod`, and
   varlock for local values. Local development reads a plain root `.env` that holds real
   R2 and Artifacts credentials (README); production values come from Infisical
   (TECH_STACK module 8.8, DECISIONS 2026-12-03).

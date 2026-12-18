@@ -1,9 +1,10 @@
 import { defineConfig } from "vite-plus";
+import { voidSvelte } from "@void/svelte/plugin";
 import { voidPlugin } from "void";
 
 export default defineConfig({
-  // No Svelte plugin: hoard has no pages (docs/SPEC.md section 4).
-  plugins: [voidPlugin()],
+  // Svelte is only for the read-only repository browser under pages/browse (docs/DECISIONS.md).
+  plugins: [voidPlugin(), voidSvelte()],
   // Leave legal text, generated files and the files pancakes manages exactly as they are.
   fmt: {
     ignorePatterns: [

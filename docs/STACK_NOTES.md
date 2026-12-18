@@ -82,3 +82,10 @@ Format: `- YYYY-MM-DD: what happened, what fixed it, versions involved.`
   in hoard), whatever `docs/guide/jobs.md` suggests.
 - 2026-12-13: **Check a Workflow's real retention.** `GET .../workflows/<name>/versions`
   shows `default_retention`. A new Paid Workflow had 30 days where the docs say 7.
+- 2026-12-17: **`vp check` does not type-check `.svelte` files.** Run
+  `pnpm dlx svelte-check@4.7.9 --workspace . --threshold warning` (not `--tsgo`) by hand, and
+  delete the `.svelte-check/` folder it leaves, or `vp check` picks it up and fails.
+- 2026-12-17: **A package published today resolves to its empty `0.0.0` stub** under the pnpm
+  release age gate. Exclude the exact version in `minimumReleaseAgeExclude` and record it.
+- 2026-12-17: **`@void/svelte` versions track `void`'s.** Use the one whose peer matches the
+  installed void, not the latest.
