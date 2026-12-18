@@ -239,14 +239,14 @@ These add to `AGENTS.md` and TECH_STACK section 2.
 - Minimal dependencies. `aws4fetch` for presigning is accepted. Justify anything else
   and ask first.
 - When simplicity and correctness conflict, stop and flag it. During research, flag it
-  in `docs/archive/FINDINGS.md`. During the build, flag it in a code comment, in
+  in `docs/FINDINGS.md`. During the build, flag it in a code comment, in
   `docs/DECISIONS.md` and in the reply.
 - Do not guess about Cloudflare, Git or LFS behavior. Test it or read the docs, and
-  record the evidence in `docs/archive/FINDINGS.md`.
+  record the evidence in `docs/FINDINGS.md`.
 - Never print tokens or secrets in logs, commits or docs. Redact `Authorization`
   headers and `?expires=` suffixes in saved evidence.
 - Ask before creating any paid or persistent Cloudflare resource, and before any
-  deploy. Prefix throwaway resources `lfsx-test-` and list them in `docs/archive/FINDINGS.md`
+  deploy. Prefix throwaway resources `lfsx-test-` and list them in `docs/FINDINGS.md`
   with removal commands.
 - Treat third-party code as untrusted. Read it before running or copying any of it, and
   check its license first. (Completed on 2026-11-06 after the source draft was cut off;

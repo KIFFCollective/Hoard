@@ -38,7 +38,7 @@ the maintainer.
 - TypeScript everywhere. Please ask before adding a dependency, and check that its
   license is compatible with the AGPL.
 - Do not guess about Cloudflare, Git or LFS behaviour. Test it or read the docs, and
-  record the evidence in `docs/archive/FINDINGS.md`.
+  record the evidence in `docs/FINDINGS.md`.
 - Avoid em dashes in prose.
 
 ## AI coding agents

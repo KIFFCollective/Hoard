@@ -713,7 +713,7 @@ Entries by period, for finding things quickly:
   moved to `docs/admin-routes.md` (the README keeps a short section that links to it), and
   `docs/FINDINGS.md` moved to `docs/archive/FINDINGS.md` as a closed log (2,600 lines, read
   by section name, not top to bottom). Content is unchanged and the path references were
-  updated. The README now names the licence plainly and describes what the `v0.1.0` tag is.
+  updated. A short live `docs/FINDINGS.md` was kept for new evidence and throwaway resources, and AGENTS.md, CONTRIBUTING.md and SPEC.md point the record-evidence rules at it. The README now names the licence plainly and describes what the `v0.1.0` tag is.
   Not done: `void.lock.json` stays tracked, because deploys need it and the account id in
   it is not a secret. This file was not split: every entry in it is a decision, and
   moving the long ones out would lose their reasons.
