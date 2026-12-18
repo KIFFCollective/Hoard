@@ -1,6 +1,6 @@
 // The passthrough: forwards Git smart HTTP requests to Cloudflare Artifacts and streams
 // the response back unchanged. hoard does not read or rewrite Git traffic.
-// Proven in R3 (docs/FINDINGS.md); production code since B1.
+// Proven in R3 (docs/archive/FINDINGS.md); production code since B1.
 
 import { checkAccountId, isValidNamespace, isValidRepoName } from "../names.ts";
 import { describeAuthorization } from "../redact.ts";
@@ -115,7 +115,7 @@ export async function proxyGitRequest(request: Request, accountId: string): Prom
     redirect: "manual",
   });
 
-  // Evidence for docs/FINDINGS.md. Never log the credential itself.
+  // Evidence for docs/archive/FINDINGS.md. Never log the credential itself.
   console.log(
     JSON.stringify({
       at: "git-proxy",

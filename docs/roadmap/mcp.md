@@ -265,7 +265,7 @@ The operator approved the plan and answered each question as a review comment on
 - Stack module 8.2 (remote MCP server) and 8.7 (Bouncer) in `docs/TECH_STACK.md`.
 - Void docs 1.13.0: `guide/server-routing.md`, `reference/api/handlers.md`,
   `reference/config.md`, `integrations/agents.md` (no MCP or rate-limit feature found).
-- Artifacts list repos route: `docs/FINDINGS.md` (Artifacts REST API page).
+- Artifacts list repos route: `docs/archive/FINDINGS.md` (Artifacts REST API page).
 - MCP specification, streamable HTTP transport (stateless servers, `405` on `GET`,
   `Origin` checks) and tool annotations. VERIFY against the current revision in M3.
 - The earlier Executor comparison is in this file's git history (commit on 2026-12-06).

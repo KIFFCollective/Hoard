@@ -10,7 +10,7 @@ Run `pnpm run check` to type-check, lint and test in one command, instead of run
 v1 is done and released as `v0.1.0`. v2 (`docs/roadmap/v2.md`) is done and deployed
 except P1, a plan for a custom domain. Take the first milestone in its order table that
 is not ticked, one milestone per session. Keep
-honoring the GO conditions in `docs/FINDINGS.md` (G1, section 5).
+honoring the GO conditions in `docs/archive/FINDINGS.md` (G1, section 5).
 
 ## Where things live
 
@@ -18,7 +18,7 @@ honoring the GO conditions in `docs/FINDINGS.md` (G1, section 5).
 - `docs/roadmap/v2.md`: current milestones (B5 to B9, R7, R8, P1) and their order.
 - `docs/roadmap/v1.md`: finished v1 milestones (R0 to R6, G1, F1, B1 to B4).
 - `README.md`: operator and user documentation. Update it when behavior changes.
-- `docs/FINDINGS.md`: research log with raw evidence, and the throwaway resources table.
+- `docs/FINDINGS.md`: live log for new research evidence and new throwaway resources. The closed v1 and v2 log is `docs/archive/FINDINGS.md`.
 - `docs/DECISIONS.md`: one entry per non-obvious choice, newest at the bottom.
 - `docs/TODO.md`: open work, flagged [Operator] (needs the maintainer) or [Agent].
 - `docs/REFERENCES.md`: docs and sources behind the spec.

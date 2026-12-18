@@ -8,7 +8,7 @@ person (accounts, money, decisions).
 v2 is done and deployed except P1, a plan for a custom domain (`docs/roadmap/v2.md`).
 Garbage collection (B9) was deployed on 2026-12-06 in report mode (FINDINGS B9). Ask
 before deploys and new resources. Finished work is recorded in the roadmaps,
-`docs/DECISIONS.md` and `docs/FINDINGS.md`, not here.
+`docs/DECISIONS.md` and `docs/archive/FINDINGS.md`, not here.
 
 - **[Operator] Serve `hoard.kiff.website`** (DECISIONS 2026-12-17): merge the landing page
   PR, then `pnpm run deploy` creates the Custom Domain (the deploy credential needs to
@@ -93,7 +93,7 @@ should keep this list accurate but not raise these items in summaries or ask abo
 - **[Operator] Phase 1 test resources** (audit later): the `test/test` and
   `lfsx-test-seed` Artifacts repos, the R2 objects in `lfsx-test` (about 216 MB under
   `test/test/` and `test/lfsx-test-seed/`), and expired short-lived test tokens. The
-  resources table at the top of `docs/FINDINGS.md` lists them with removal commands.
+  resources table at the top of `docs/archive/FINDINGS.md` lists them with removal commands.
 - **[Operator] Draft and file the Artifacts issues** in `docs/ISSUES.md` (token status
   codes or a token check; the vague zlib error near 32 MiB). Add the links there and in
   `docs/REFERENCES.md` once filed.
