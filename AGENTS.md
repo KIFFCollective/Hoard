@@ -10,7 +10,7 @@ Run `pnpm run check` to type-check, lint and test in one command, instead of run
 v1 is done and released as `v0.1.0`. v2 (`docs/roadmap/v2.md`) is done and deployed
 except P1, a plan for a custom domain. Take the first milestone in its order table that
 is not ticked, one milestone per session. Keep
-honoring the GO conditions in `docs/FINDINGS.md` (G1, section 5).
+honoring the GO conditions in `docs/archive/FINDINGS.md` (G1, section 5).
 
 ## Where things live
 
@@ -18,7 +18,7 @@ honoring the GO conditions in `docs/FINDINGS.md` (G1, section 5).
 - `docs/roadmap/v2.md`: current milestones (B5 to B9, R7, R8, P1) and their order.
 - `docs/roadmap/v1.md`: finished v1 milestones (R0 to R6, G1, F1, B1 to B4).
 - `README.md`: operator and user documentation. Update it when behavior changes.
-- `docs/FINDINGS.md`: research log with raw evidence, and the throwaway resources table.
+- `docs/archive/FINDINGS.md`: research log with raw evidence, and the throwaway resources table.
 - `docs/DECISIONS.md`: one entry per non-obvious choice, newest at the bottom.
 - `docs/TODO.md`: open work, flagged [Operator] (needs the maintainer) or [Agent].
 - `docs/REFERENCES.md`: docs and sources behind the spec.
@@ -42,7 +42,7 @@ honoring the GO conditions in `docs/FINDINGS.md` (G1, section 5).
   `node_modules/void/docs/`) before using any Void feature. If the docs and SPEC
   disagree, trust the docs and report the difference.
 - Do not guess about Cloudflare, Git or LFS behavior. Test it or read the docs, and
-  record the evidence in `docs/FINDINGS.md`.
+  record the evidence in `docs/archive/FINDINGS.md`.
 - If a task seems to need a new dependency, a clever optimization, or a design change,
   stop and ask.
 - Use the latest release of every dependency that works with hoard, with caret ranges
@@ -51,7 +51,7 @@ honoring the GO conditions in `docs/FINDINGS.md` (G1, section 5).
   `docs/DECISIONS.md`, with an [Agent] TODO to lift it (TECH_STACK section 3, version
   policy). Never exclude a package from the release age without the same record.
 - Ask before creating any paid or persistent Cloudflare resource and before any deploy.
-  Prefix throwaway resources `lfsx-test-` and list them in `docs/FINDINGS.md`.
+  Prefix throwaway resources `lfsx-test-` and list them in `docs/archive/FINDINGS.md`.
 
 ## Style
 
@@ -59,7 +59,7 @@ honoring the GO conditions in `docs/FINDINGS.md` (G1, section 5).
   small functions, clear names, comments that explain why. No jokes in comments.
 - Theme words live in docs only. Code uses plain names (SPEC 1.1).
 - TypeScript everywhere. Business logic only in `server/services/`.
-- When simplicity and correctness conflict, flag the tradeoff (in `docs/FINDINGS.md`
+- When simplicity and correctness conflict, flag the tradeoff (in `docs/archive/FINDINGS.md`
   during research, in a comment and your reply during the build). Never silently pick
   either side. No lock-free or clever concurrency.
 - Avoid em dashes in prose.
@@ -88,7 +88,7 @@ honoring the GO conditions in `docs/FINDINGS.md` (G1, section 5).
 
 ## End of session
 
-- Update `docs/FINDINGS.md` (research) or `docs/DECISIONS.md` (build), tick the
+- Update `docs/archive/FINDINGS.md` (research) or `docs/DECISIONS.md` (build), tick the
   milestone checklist, and update `docs/TODO.md`. Add stack-wide findings to
   `docs/STACK_NOTES.md`. Summarize what is done, what is blocked, and what you recommend
   next.

@@ -1,6 +1,6 @@
 # Findings
 
-Running log of research results with raw evidence. One section per milestone from
+Archived: the research log of the closed v1 and v2 milestones, kept as evidence. Running log of research results with raw evidence. One section per milestone from
 `docs/roadmap/v1.md` and `docs/roadmap/v2.md`, newest at the bottom. Quote commands,
 HTTP status codes and response bodies. Redact `Authorization` headers, tokens and
 `?expires=` suffixes.

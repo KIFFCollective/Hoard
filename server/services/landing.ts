@@ -1,6 +1,6 @@
 // The landing page served at "/". One static HTML document with inline CSS: no script,
 // no external request, no analytics, so it works without JavaScript and loads in one
-// round trip. Every claim here is backed by README.md, docs/SPEC.md or docs/FINDINGS.md.
+// round trip. Every claim here is backed by README.md, docs/SPEC.md or docs/archive/FINDINGS.md.
 // When behavior changes, change the README first and then this page.
 
 const REPO_URL = "https://github.com/KIFFCollective/Hoard";
@@ -160,7 +160,7 @@ function buildPage(): string {
 <div class="status" role="note"><strong>Status: experimental.</strong> The last tagged release is 0.1.0. The <code>main</code> branch has more than that tag. We are not sure we will finish it, and we publish it to work in public. Artifacts is in open beta, so do not keep data here that exists nowhere else.</div>
 
 <h2 id="problem">The problem</h2>
-<p>Artifacts is Cloudflare's Git hosting. It does not serve the Git LFS protocol: an LFS batch request to it returns a bare 404 (observed with git 2.53.0 and git-lfs 3.7.1, <a href="${REPO_URL}/blob/main/docs/FINDINGS.md">FINDINGS R1</a>). Plain Git files are limited to 32 MiB each, 64 MiB per push, and 1 GB per repo for newer repos, according to Cloudflare's limits page as read on 2026-11-07. So a repo with a Photoshop file, a Blender scene or a video cannot hold it.</p>
+<p>Artifacts is Cloudflare's Git hosting. It does not serve the Git LFS protocol: an LFS batch request to it returns a bare 404 (observed with git 2.53.0 and git-lfs 3.7.1, <a href="${REPO_URL}/blob/main/docs/archive/FINDINGS.md">FINDINGS R1</a>). Plain Git files are limited to 32 MiB each, 64 MiB per push, and 1 GB per repo for newer repos, according to Cloudflare's limits page as read on 2026-11-07. So a repo with a Photoshop file, a Blender scene or a video cannot hold it.</p>
 <p>hoard fills that one gap. It adds the LFS half and leaves the rest to Artifacts and R2, so users keep one clone URL, one credential per repo and the standard clients. It is built for a small trusted team where an operator creates the repos. It is not a hosted service, and we have not compared it against other LFS servers beyond the cost notes in FINDINGS G1.</p>
 
 <h2 id="today">What works today, and what is planned</h2>

@@ -5,7 +5,7 @@ with plain git. Git traffic goes to Artifacts, and Git LFS traffic goes to R2. U
 ordinary git commands and never see the split.
 
 Status: v1 released as `v0.1.0` (2026-11-07). Phase 1 research passed the go/no-go gate
-G1 (`docs/FINDINGS.md`, G1), scoped to small teams with operator-managed repos and the
+G1 (`docs/archive/FINDINGS.md`, G1), scoped to small teams with operator-managed repos and the
 conditions listed there. The v2 build milestones in `docs/roadmap/v2.md` are done and
 deployed: CI and the cost check (B5), expired-token handling (B6), admin routes for repo
 management (B7), fork support (B8) and garbage collection (B9, deployed 2026-12-06 in
@@ -133,7 +133,7 @@ headers or bodies, locally and deployed. The first deploy needs
 
 ## 5. Facts
 
-Raw evidence lives in `docs/FINDINGS.md`. Sources live in `docs/REFERENCES.md`.
+Raw evidence lives in `docs/archive/FINDINGS.md`. Sources live in `docs/REFERENCES.md`.
 
 ### 5.1 Observed (R0 and R1, 2026-11-06, git 2.53.0.windows.1, git-lfs 3.7.1)
 
@@ -239,14 +239,14 @@ These add to `AGENTS.md` and TECH_STACK section 2.
 - Minimal dependencies. `aws4fetch` for presigning is accepted. Justify anything else
   and ask first.
 - When simplicity and correctness conflict, stop and flag it. During research, flag it
-  in `docs/FINDINGS.md`. During the build, flag it in a code comment, in
+  in `docs/archive/FINDINGS.md`. During the build, flag it in a code comment, in
   `docs/DECISIONS.md` and in the reply.
 - Do not guess about Cloudflare, Git or LFS behavior. Test it or read the docs, and
-  record the evidence in `docs/FINDINGS.md`.
+  record the evidence in `docs/archive/FINDINGS.md`.
 - Never print tokens or secrets in logs, commits or docs. Redact `Authorization`
   headers and `?expires=` suffixes in saved evidence.
 - Ask before creating any paid or persistent Cloudflare resource, and before any
-  deploy. Prefix throwaway resources `lfsx-test-` and list them in `docs/FINDINGS.md`
+  deploy. Prefix throwaway resources `lfsx-test-` and list them in `docs/archive/FINDINGS.md`
   with removal commands.
 - Treat third-party code as untrusted. Read it before running or copying any of it, and
   check its license first. (Completed on 2026-11-06 after the source draft was cut off;
@@ -277,4 +277,4 @@ All nine decisions below are settled. The "Settled by" column names the mileston
   R2 for the bytes.
 - No LFS file bytes pass through the Worker (presigned URLs only).
 - The Artifacts repo stays small, because it contains pointer files only.
-- `docs/FINDINGS.md` records every assumption that turned out to be wrong.
+- `docs/archive/FINDINGS.md` records every assumption that turned out to be wrong.

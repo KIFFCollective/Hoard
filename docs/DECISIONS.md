@@ -31,7 +31,7 @@ Entries by period, for finding things quickly:
   bytes out of the Worker, which a binding cannot do.
 - 2026-11-06: Git pack data does pass through the Worker in the passthrough, which
   departs from TECH_STACK 8.3. Bounded by the 64 MiB Artifacts push limit (SPEC 3.1).
-- 2026-11-06: `docs/FINDINGS.md` is kept alongside the TECH_STACK doc set, because the
+- 2026-11-06: `docs/archive/FINDINGS.md` is kept alongside the TECH_STACK doc set, because the
   research phase needs a raw evidence log separate from decisions.
 - 2026-11-06: Throwaway Cloudflare resources use the prefix `lfsx-test-`, kept from the
   earlier design so names stay stable.
@@ -709,3 +709,11 @@ Entries by period, for finding things quickly:
   deployment, so the README tells other deployers to change it. Not verified: the request
   body limit on the custom domain follows the `kiff.website` zone's plan (100 MB on Free
   and Pro, above the 64 MiB push limit), and the zone's plan has not been checked.
+- 2026-12-17: After an independent docs review, the README's admin-route curl reference
+  moved to `docs/admin-routes.md` (the README keeps a short section that links to it), and
+  `docs/FINDINGS.md` moved to `docs/archive/FINDINGS.md` as a closed log (2,600 lines, read
+  by section name, not top to bottom). Content is unchanged and the path references were
+  updated. The README now names the licence plainly and describes what the `v0.1.0` tag is.
+  Not done: `void.lock.json` stays tracked, because deploys need it and the account id in
+  it is not a secret. This file was not split: every entry in it is a decision, and
+  moving the long ones out would lose their reasons.
