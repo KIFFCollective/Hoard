@@ -513,6 +513,8 @@ Other races:
    mode (FINDINGS, step 5 live run). The planner has not run yet: first cron 2026-12-20.
 6. **Turn on and measure.** Deploy, read one report-mode run, compare container-hours with
    section 5, then the operator flips `GC_MODE` as B9 planned. Update the cost estimate.
+   First planner run measured 2026-12-20 (report mode, FINDINGS "Step 6"): 2 due repos,
+   2 instances, both completed in 15 s and 19 s, no errors. `GC_MODE=sweep` deployed the same day; a hand run on `test/test` moved the one 3 byte candidate to `.trash/` in 16 s and it was restored (FINDINGS). Left: read the dashboard cost and decide on `test/lfsx-test-seed` and the weekly sweep.
 
 ## 9. Decisions (operator, PR #20 review, 2026-12-06)
 
