@@ -35,9 +35,20 @@ mark that fed a sweep", and the ref hash is stored with a sweep's mark (SPEC D5,
 through the LFS batch route (2026-12-13 plus the 14 day grace, 2026-12-27); `test/test`
 had none.
 
-Not done: the `GC_MODE=sweep` step. `GC_MODE` is not set in Infisical `prod:/hoard`
-(default `report`), and it reaches the Worker only through `pnpm run deploy`, which needs
-a Void login. `void account whoami` reported "Not logged in" in the agent session, so no
-deploy was made. A sweep would move one 3 byte object of `test/test` to `.trash/`
-(restorable for 30 days) and store both repos' mark time and ref hash. Dashboard cost and
-container-hour figures were not read (no dashboard access from the agent).
+First sweep run (2026-12-20, `GC_MODE=sweep`, `test/test` only):
+
+- `GC_MODE=sweep` set in Infisical `prod:/hoard`, then `pnpm run deploy` (the sandbox image
+  digests were already pinned). The Worker deployed and D1 migrations were up to date.
+- One hand-started instance (`hand-sweep-test-test-1`, params for `test/test`) completed in
+  16 s (2 s check, 14 s mark and sweep). Report: listed 11, referenced 10, young 0,
+  candidates 1 (3 bytes), moved 1, no failure.
+- State after: `last_marked_at` and the ref hash set, `last_result` `marked`, `failures` 0.
+  `test/lfsx-test-seed` was not started and stays `reported` (due as "new").
+- The 3 byte object was under `.trash/test/test/<oid>` and gone from `test/test/<oid>`.
+  `scripts/gc.ts --restore` copied it back (`restored` 1, `missing` 0); the live object is
+  3 bytes again. The restored copy has a fresh LastModified, so it is young for 14 days.
+- Deletions versus candidates: 1 moved of 1 candidate, 0 deleted outright (the trash copy
+  stays 30 days).
+- Dashboard cost and container-hour figures were not read: the agent has no dashboard
+  access (the Cloudflare connector is not authorised). Two 15 to 19 s sandboxes a week is
+  the only container use so far, far below the section 5 estimate.
