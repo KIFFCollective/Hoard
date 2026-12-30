@@ -115,6 +115,10 @@ File contents never pass through the Worker.
    `routes: []` to use your workers.dev address, or put a hostname from a zone in your own
    account there. The examples below use the maintainer's host; replace it with yours.
 
+   Also remove `cloudflare.account_id` from `void.config.ts` and delete `void.lock.json`.
+   Both belong to the maintainer's account (the lock holds their D1 database ID). Your
+   first deploy writes a new lock; commit it.
+
    Connect the project to your Cloudflare account. This signs you in through the
    browser and saves the account in `void.config.ts`.
 
@@ -159,7 +163,7 @@ File contents never pass through the Worker.
 
    This runs `scripts/secrets.mjs push` and then `void deploy`. The push step copies the
    maintainer's values from Infisical. Without Infisical credentials it prints a warning
-   and does nothing, so for your own copy it is the same as `pnpm exec void deploy`.
+   and does nothing, so for your own copy it is the same as `pnpm exec void deploy --platform cloudflare`.
 
    The first deploy that adds or changes a Durable Object class (the garbage collection
    container adds one) is refused by the normal deploy. Run
@@ -169,6 +173,20 @@ File contents never pass through the Worker.
    landing page is the root route (`/`).
    `void.config.ts` sets `cloudflare.workers_dev: true`. Without it the workers.dev URL
    stays off and every request gets Cloudflare error 1042.
+
+### Deploy from a new machine or CI
+
+Nothing is copied by hand: `void.config.ts` pins the account and `void.lock.json` holds the
+resource IDs. Do not run `void account login` or `void cloudflare login`. Set these
+environment variables, then run `pnpm install --frozen-lockfile` and `pnpm run deploy`:
+
+| Variable                                         | Needed                                            |
+| ------------------------------------------------ | ------------------------------------------------- |
+| `CLOUDFLARE_API_TOKEN`                           | Always                                            |
+| `CLOUDFLARE_WORKERS_SUBDOMAIN`                   | While `workers_dev` is on (it is)                 |
+| `INFISICAL_CLIENT_ID`, `INFISICAL_CLIENT_SECRET` | To push the maintainer's secrets before deploying |
+
+If a deploy changes `void.lock.json`, commit it.
 
 For local development, put the same seven values in a `.env` file at the project root
 (it is gitignored) and run `pnpm run dev`.

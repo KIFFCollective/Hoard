@@ -19,7 +19,7 @@
     "check": "vp check --quiet && vp test run --reporter=dot",
     "fix": "vp check --fix",
     "test": "vp test run",
-    "deploy": "node scripts/secrets.mjs push && void deploy",
+    "deploy": "node scripts/secrets.mjs push && void deploy --platform cloudflare",
     "postinstall": "void prepare",
     "secrets": "node scripts/secrets.mjs"
   },

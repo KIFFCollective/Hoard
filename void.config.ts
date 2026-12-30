@@ -13,6 +13,9 @@ export default defineConfig({
   },
 
   cloudflare: {
+    // The maintainer's account, pinned so that every machine and CI deploys to the same
+    // place. It is an identifier, not a secret. Deploying your own copy? Use yours.
+    account_id: "2410c4a296b515d5b4d9084926ecc4f2",
     // How the Worker is reached. Without `workers_dev: true` the first deploy left the
     // workers.dev URL off (Cloudflare error 1042). Version preview URLs are not needed.
     // Change these here, never in the dashboard, so Void's record matches Cloudflare.
