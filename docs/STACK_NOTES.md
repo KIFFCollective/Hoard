@@ -82,3 +82,7 @@ Format: `- YYYY-MM-DD: what happened, what fixed it, versions involved.`
   in hoard), whatever `docs/guide/jobs.md` suggests.
 - 2026-12-13: **Check a Workflow's real retention.** `GET .../workflows/<name>/versions`
   shows `default_retention`. A new Paid Workflow had 30 days where the docs say 7.
+- 2026-12-29: On a fresh machine or in CI, `void secret list` and `put` fail with "Not
+  logged in": they have no `--platform` flag and read `.void/project.json`, which is
+  gitignored. `scripts/secrets.mjs` should write `{ "platform": "cloudflare" }` there when
+  the file is missing (done in hoard, needed in the template). Void 1.14.0.

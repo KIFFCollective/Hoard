@@ -1,6 +1,7 @@
 {
   "version": 1,
   "source": {
+    "account_id": "2410c4a296b515d5b4d9084926ecc4f2",
     "workers_dev": true,
     "preview_urls": false,
     "routes": [
@@ -41,7 +42,15 @@
     ],
     "account_id": "2410c4a296b515d5b4d9084926ecc4f2",
     "compatibility_date": "2026-02-24",
-    "name": "hoard"
+    "name": "hoard",
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "hoard-db",
+        "database_id": "f6d46c7c-0d28-4fbb-accf-b4aa77608224",
+        "migrations_dir": "./db/migrations"
+      }
+    ]
   },
-  "text": "{\n  \"workers_dev\": true,\n  \"preview_urls\": false,\n  \"routes\": [\n    {\n      \"pattern\": \"hoard.kiff.website\",\n      \"custom_domain\": true\n    }\n  ],\n  \"workflows\": [\n    {\n      \"binding\": \"WORKFLOW_GC_REPO\",\n      \"class_name\": \"GcRepoWorkflow\",\n      \"name\": \"hoard-gc-repo\",\n      \"concurrency\": {\n        \"limit\": 10\n      }\n    }\n  ],\n  \"account_id\": \"2410c4a296b515d5b4d9084926ecc4f2\",\n  \"compatibility_date\": \"2026-02-24\",\n  \"name\": \"hoard\"\n}\n"
+  "text": "{\n  \"workers_dev\": true,\n  \"preview_urls\": false,\n  \"routes\": [\n    {\n      \"pattern\": \"hoard.kiff.website\",\n      \"custom_domain\": true\n    }\n  ],\n  \"workflows\": [\n    {\n      \"binding\": \"WORKFLOW_GC_REPO\",\n      \"class_name\": \"GcRepoWorkflow\",\n      \"name\": \"hoard-gc-repo\",\n      \"concurrency\": {\n        \"limit\": 10\n      }\n    }\n  ],\n  \"account_id\": \"2410c4a296b515d5b4d9084926ecc4f2\",\n  \"compatibility_date\": \"2026-02-24\",\n  \"name\": \"hoard\",\n  \"d1_databases\": [\n    {\n      \"binding\": \"DB\",\n      \"database_name\": \"hoard-db\",\n      \"database_id\": \"f6d46c7c-0d28-4fbb-accf-b4aa77608224\",\n      \"migrations_dir\": \"./db/migrations\"\n    }\n  ]\n}\n"
 }

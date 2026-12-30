@@ -717,3 +717,11 @@ Entries by period, for finding things quickly:
   Not done: `void.lock.json` stays tracked, because deploys need it and the account id in
   it is not a secret. This file was not split: every entry in it is a decision, and
   moving the long ones out would lose their reasons.
+- 2026-12-29: Deploys need nothing copied by hand (operator rule). `void.lock.json` stays
+  committed, `void.config.ts` pins `cloudflare.account_id`, and the deploy script passes
+  `--platform cloudflare`. The committed lock had lost the D1 binding that the deployed
+  Worker uses; `resolved.d1_databases` was restored from the main checkout's lock
+  (`hoard-db`), so a fresh deploy reuses that database. `void secret` has no `--platform`
+  flag, so `scripts/secrets.mjs` writes `.void/project.json` when it is missing. That file
+  is managed by pancakes: `pancakes update` can undo the change until the template has it
+  (`docs/STACK_NOTES.md`).
