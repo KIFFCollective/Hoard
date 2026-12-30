@@ -188,6 +188,11 @@ environment variables, then run `pnpm install --frozen-lockfile` and `pnpm run d
 
 If a deploy changes `void.lock.json`, commit it.
 
+CI does this on every push to `main`, after the checks pass (the `deploy` job in
+`.github/workflows/ci.yml`). It reads the four variables above as secrets of the
+`production` GitHub Environment, and skips the deploy while any of them is missing. A change
+to a Durable Object class still needs one manual `--atomic` deploy (see above).
+
 For local development, put the same seven values in a `.env` file at the project root
 (it is gitignored) and run `pnpm run dev`.
 

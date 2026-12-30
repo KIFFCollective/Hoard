@@ -725,3 +725,7 @@ Entries by period, for finding things quickly:
   flag, so `scripts/secrets.mjs` writes `.void/project.json` when it is missing. That file
   is managed by pancakes: `pancakes update` can undo the change until the template has it
   (`docs/STACK_NOTES.md`).
+- 2026-12-29: CI deploys `main` (the `deploy` job in `ci.yml`, after `check-and-test` and
+  `fallow`). One job with a first step that decides, not a separate gate job: a second job
+  in the `production` environment would ask a required reviewer twice. It needs all four
+  secrets, so CI never deploys while silently skipping the secrets push.

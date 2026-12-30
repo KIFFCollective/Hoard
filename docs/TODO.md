@@ -23,6 +23,8 @@ before deploys and new resources. Finished work is recorded in the roadmaps,
   `GC_MODE=sweep` (in Infisical `prod:/hoard`, then `pnpm run deploy`).
 - **[Operator] Consider an R2 lifecycle rule on `.gc/runs/`** (for example 90 days): each
   run now leaves one small file per repo.
+- **[Operator] CI deploy:** create the `production` GitHub Environment and its four secrets
+  (README, "Deploy from a new machine or CI"). Until then the deploy job skips.
 - **[Operator] GC at scale step 6:** `GC_MODE=sweep` is deployed (2026-12-20) and checked on
   `test/test`. Read the dashboard cost and container-hours, then the weekly cron sweeps both
   repos on 2026-12-27 (`docs/roadmap/gc-scale.md`).
