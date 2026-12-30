@@ -1,6 +1,7 @@
 # Format, lint, typecheck, unit tests and the build on every pull request and push to main.
+# A push to main also deploys, once those checks pass.
 #
-# No secrets are needed: the unit tests mock `fetch`, so nothing reaches Cloudflare.
+# The checks need no secrets: the unit tests mock `fetch`, so nothing reaches Cloudflare.
 # The live integration test (scripts/b2-integration.sh) stays a manual step, because it
 # creates and deletes a real Artifacts repo.
 #
@@ -85,3 +86,76 @@ jobs:
       # Pinned version: a new fallow release can add findings, so bump it on purpose.
       - name: Fallow ratchet
         run: npx --yes fallow@3.58.0 --quiet
+
+  # Deploys main to Cloudflare. Its secrets live in the `production` GitHub Environment, which
+  # pull requests never reach: this workflow has no `pull_request_target` trigger.
+  deploy:
+    needs: [check-and-test, fallow]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: production
+    # One deploy at a time. A running deploy is never cancelled halfway.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      # A job's `if` cannot read secrets, so look here and skip the other steps. Also skip
+      # when main has moved on, so that a late or rerun job cannot deploy an older commit.
+      - name: Decide whether to deploy
+        id: gate
+        env:
+          CONFIGURED: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_WORKERS_SUBDOMAIN != '' && secrets.INFISICAL_CLIENT_ID != '' && secrets.INFISICAL_CLIENT_SECRET != '' }}
+        run: |
+          head="$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/main | cut -f1)"
+          if [ "$CONFIGURED" != "true" ]; then
+            echo "::notice::Deploy skipped: the production environment does not have all four deploy secrets."
+          elif [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::notice::Deploy skipped: main has a newer commit."
+          else
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check out
+        if: steps.gate.outputs.deploy == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        if: steps.gate.outputs.deploy == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        if: steps.gate.outputs.deploy == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          check-latest: true
+
+      - name: Install dependencies
+        if: steps.gate.outputs.deploy == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Void types
+        if: steps.gate.outputs.deploy == 'true'
+        run: pnpm exec void prepare
+
+      # Only this step sees the secrets.
+      - name: Push secrets and deploy
+        if: steps.gate.outputs.deploy == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_WORKERS_SUBDOMAIN: ${{ secrets.CLOUDFLARE_WORKERS_SUBDOMAIN }}
+          INFISICAL_CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
+          INFISICAL_CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+        run: pnpm run deploy
+
+      # A new resource gets its ID written to the lock. CI cannot commit it, so say so.
+      - name: Check that the lock did not change
+        if: steps.gate.outputs.deploy == 'true'
+        run: |
+          if ! git diff --exit-code void.lock.json; then
+            echo "::error::The deploy changed void.lock.json. Commit the change shown above."
+            exit 1
+          fi
